@@ -1,7 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Image,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Image, ImageBackground,
+  Animated, Easing, Dimensions,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
@@ -19,7 +20,68 @@ const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
 const SYSTEM_PROMPT =
   'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Emin olmadığın şeyleri uydurma, bilmiyorsan "bilmiyorum" de. Hesaplamaları adım adım yap.';
 
+function Splash({ onDone }) {
+  const { width, height } = Dimensions.get('window');
+  const size = Math.hypot(width, height) * 2;
+  const scale = useRef(new Animated.Value(0.02)).current;
+  const ringScale = useRef(new Animated.Value(0.4)).current;
+  const textOpacity = useRef(new Animated.Value(0)).current;
+  const fade = useRef(new Animated.Value(1)).current;
+
+  useEffect(() => {
+    Animated.sequence([
+      Animated.parallel([
+        Animated.timing(textOpacity, { toValue: 1, duration: 600, useNativeDriver: true }),
+        Animated.timing(ringScale, {
+          toValue: 1,
+          duration: 700,
+          easing: Easing.out(Easing.cubic),
+          useNativeDriver: true,
+        }),
+      ]),
+      Animated.delay(350),
+      Animated.parallel([
+        Animated.timing(scale, {
+          toValue: 1,
+          duration: 900,
+          easing: Easing.in(Easing.cubic),
+          useNativeDriver: true,
+        }),
+        Animated.timing(textOpacity, { toValue: 0, duration: 500, useNativeDriver: true }),
+      ]),
+      Animated.timing(fade, { toValue: 0, duration: 250, useNativeDriver: true }),
+    ]).start(() => onDone());
+  }, []);
+
+  return (
+    <Animated.View style={[StyleSheet.absoluteFill, s.splash, { opacity: fade }]}>
+      <Animated.View
+        style={{
+          position: 'absolute',
+          width: size,
+          height: size,
+          borderRadius: size / 2,
+          backgroundColor: C.bg,
+          transform: [{ scale }],
+        }}
+      />
+      <Animated.View style={[s.ring, { opacity: textOpacity, transform: [{ scale: ringScale }] }]} />
+      <Animated.Text style={[s.splashText, { opacity: textOpacity }]}>JARVIS</Animated.Text>
+    </Animated.View>
+  );
+}
+
 export default function App() {
+  const [splash, setSplash] = useState(true);
+  return (
+    <View style={{ flex: 1, backgroundColor: C.bg }}>
+      <Main />
+      {splash && <Splash onDone={() => setSplash(false)} />}
+    </View>
+  );
+}
+
+function Main() {
   const [stage, setStage] = useState('checking');
   const [progress, setProgress] = useState(0);
   const [errorText, setErrorText] = useState('');
@@ -28,6 +90,7 @@ export default function App() {
   const [input, setInput] = useState('');
   const [pendingImage, setPendingImage] = useState(null);
   const [busy, setBusy] = useState(false);
+  const [bgUri, setBgUri] = useState(null);
   const ctxRef = useRef(null);
   const listRef = useRef(null);
 
@@ -39,12 +102,41 @@ export default function App() {
           await FileSystem.deleteAsync(DIR + f, { idempotent: true });
         } catch (e) {}
       }
+      try {
+        const files = await FileSystem.readDirectoryAsync(DIR);
+        const bg = files.find((f) => f.startsWith('bg-'));
+        if (bg) setBgUri(DIR + bg);
+      } catch (e) {}
       const a = await FileSystem.getInfoAsync(MODEL_PATH);
       const b = await FileSystem.getInfoAsync(MMPROJ_PATH);
       if (a.exists && b.exists) loadModel();
       else setStage('needModel');
     })();
   }, []);
+
+  async function clearBackground(reset = true) {
+    try {
+      const files = await FileSystem.readDirectoryAsync(DIR);
+      for (const f of files) {
+        if (f.startsWith('bg-')) await FileSystem.deleteAsync(DIR + f, { idempotent: true });
+      }
+    } catch (e) {}
+    if (reset) setBgUri(null);
+  }
+
+  async function pickBackground() {
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.7,
+    });
+    if (r.canceled) return;
+    try {
+      await clearBackground(false);
+      const dest = DIR + 'bg-' + Date.now() + '.jpg';
+      await FileSystem.copyAsync({ from: r.assets[0].uri, to: dest });
+      setBgUri(dest);
+    } catch (e) {}
+  }
 
   async function downloadFile(url, path, from, to) {
     const info = await FileSystem.getInfoAsync(path);
@@ -224,67 +316,94 @@ export default function App() {
     );
   }
 
+  const Wrap = bgUri ? ImageBackground : View;
+  const wrapProps = bgUri ? { source: { uri: bgUri }, resizeMode: 'cover' } : {};
+
   return (
-    <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-      <StatusBar style="light" />
-      <View style={s.headerRow}>
-        <Text style={s.header}>Jarvis</Text>
-        <TouchableOpacity onPress={newChat}>
-          <Text style={s.newChat}>Yeni sohbet</Text>
-        </TouchableOpacity>
-      </View>
-      <FlatList
-        ref={listRef}
-        data={messages}
-        keyExtractor={(_, i) => String(i)}
-        contentContainerStyle={{ padding: 12 }}
-        onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-        ListEmptyComponent={
-          <Text style={s.empty}>
-            Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}. İnternet kapalıyken de çalışırım.
-          </Text>
-        }
-        renderItem={({ item }) => (
-          <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
-            {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
-            <Text style={item.role === 'user' ? s.userText : s.botText}>{item.content}</Text>
+    <Wrap style={{ flex: 1, backgroundColor: C.bg }} {...wrapProps}>
+      {bgUri ? <View style={s.shade} pointerEvents="none" /> : null}
+      <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
+        <StatusBar style="light" />
+        <View style={s.headerRow}>
+          <Text style={s.header}>Jarvis</Text>
+          <View style={s.headerBtns}>
+            {bgUri ? (
+              <TouchableOpacity onPress={() => clearBackground()}>
+                <Text style={s.newChat}>Varsayılan</Text>
+              </TouchableOpacity>
+            ) : null}
+            <TouchableOpacity onPress={pickBackground}>
+              <Text style={s.newChat}>Arka plan</Text>
+            </TouchableOpacity>
+            <TouchableOpacity onPress={newChat}>
+              <Text style={s.newChat}>Yeni sohbet</Text>
+            </TouchableOpacity>
           </View>
-        )}
-      />
-      {pendingImage ? (
-        <View style={s.preview}>
-          <Image source={{ uri: pendingImage }} style={s.thumb} />
-          <TouchableOpacity onPress={() => setPendingImage(null)}>
-            <Text style={s.remove}>Kaldır</Text>
+        </View>
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(_, i) => String(i)}
+          contentContainerStyle={{ padding: 12 }}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+          ListEmptyComponent={
+            <Text style={s.empty}>
+              Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}. İnternet kapalıyken de çalışırım.
+            </Text>
+          }
+          renderItem={({ item }) => (
+            <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
+              {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
+              <Text style={item.role === 'user' ? s.userText : s.botText}>{item.content}</Text>
+            </View>
+          )}
+        />
+        {pendingImage ? (
+          <View style={s.preview}>
+            <Image source={{ uri: pendingImage }} style={s.thumb} />
+            <TouchableOpacity onPress={() => setPendingImage(null)}>
+              <Text style={s.remove}>Kaldır</Text>
+            </TouchableOpacity>
+          </View>
+        ) : null}
+        <View style={s.inputRow}>
+          {vision && (
+            <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
+              <Text style={s.photoText}>📷</Text>
+            </TouchableOpacity>
+          )}
+          <TextInput
+            style={s.input}
+            value={input}
+            onChangeText={setInput}
+            placeholder="Mesaj yaz…"
+            placeholderTextColor="#6F8798"
+            multiline
+          />
+          <TouchableOpacity style={s.send} onPress={busy ? stop : send}>
+            <Text style={s.sendText}>{busy ? 'Dur' : 'Gönder'}</Text>
           </TouchableOpacity>
         </View>
-      ) : null}
-      <View style={s.inputRow}>
-        {vision && (
-          <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
-            <Text style={s.photoText}>📷</Text>
-          </TouchableOpacity>
-        )}
-        <TextInput
-          style={s.input}
-          value={input}
-          onChangeText={setInput}
-          placeholder="Mesaj yaz…"
-          placeholderTextColor="#6F8798"
-          multiline
-        />
-        <TouchableOpacity style={s.send} onPress={busy ? stop : send}>
-          <Text style={s.sendText}>{busy ? 'Dur' : 'Gönder'}</Text>
-        </TouchableOpacity>
-      </View>
-    </KeyboardAvoidingView>
+      </KeyboardAvoidingView>
+    </Wrap>
   );
 }
 
 const C = { bg: '#0F1E28', panel: '#183040', accent: '#F2B84B', text: '#E6EEF3' };
 
 const s = StyleSheet.create({
-  root: { flex: 1, backgroundColor: C.bg, paddingTop: 40 },
+  splash: { backgroundColor: '#050C11', alignItems: 'center', justifyContent: 'center' },
+  ring: {
+    position: 'absolute',
+    width: 170,
+    height: 170,
+    borderRadius: 85,
+    borderWidth: 3,
+    borderColor: C.accent,
+  },
+  splashText: { color: C.accent, fontSize: 30, fontWeight: '700', letterSpacing: 6 },
+  shade: { ...StyleSheet.absoluteFillObject, backgroundColor: 'rgba(15,30,40,0.55)' },
+  root: { flex: 1, paddingTop: 40 },
   center: { flex: 1, backgroundColor: C.bg, alignItems: 'center', justifyContent: 'center', padding: 24 },
   title: { color: C.accent, fontSize: 30, fontWeight: '700', marginBottom: 16 },
   info: { color: C.text, fontSize: 16, textAlign: 'center', marginVertical: 14, lineHeight: 22 },
@@ -293,9 +412,10 @@ const s = StyleSheet.create({
   barBg: { width: '100%', height: 8, backgroundColor: C.panel, borderRadius: 4 },
   barFill: { height: 8, backgroundColor: C.accent, borderRadius: 4 },
   headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8 },
+  headerBtns: { flexDirection: 'row', gap: 14 },
   header: { color: C.accent, fontSize: 22, fontWeight: '700' },
-  newChat: { color: C.text, fontSize: 14, opacity: 0.8 },
-  empty: { color: '#6F8798', textAlign: 'center', marginTop: 80, fontSize: 16 },
+  newChat: { color: C.text, fontSize: 14, opacity: 0.85 },
+  empty: { color: '#9FB3C2', textAlign: 'center', marginTop: 80, fontSize: 16 },
   bubble: { maxWidth: '85%', padding: 12, borderRadius: 14, marginBottom: 8 },
   user: { alignSelf: 'flex-end', backgroundColor: C.accent },
   bot: { alignSelf: 'flex-start', backgroundColor: C.panel },
