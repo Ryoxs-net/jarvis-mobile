@@ -7,9 +7,12 @@ import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import { initLlama } from 'llama.rn';
 
+//const MODEL_URL =
+  //'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf';
+//const MODEL_PATH = FileSystem.documentDirectory + 'model.gguf';
 const MODEL_URL =
-  'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf';
-const MODEL_PATH = FileSystem.documentDirectory + 'model.gguf';
+  'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf';
+const MODEL_PATH = FileSystem.documentDirectory + 'model3b.gguf';
 
 const SYSTEM_PROMPT =
   'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde, kısa ve net cevap ver.';
