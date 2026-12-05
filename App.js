@@ -1,49 +1,67 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet,
-  KeyboardAvoidingView, Platform, ActivityIndicator,
+  KeyboardAvoidingView, Platform, ActivityIndicator, Image,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
+import * as ImagePicker from 'expo-image-picker';
 import { initLlama } from 'llama.rn';
 
-//const MODEL_URL =
-  //'https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf';
-//const MODEL_PATH = FileSystem.documentDirectory + 'model.gguf';
-const MODEL_URL =
-  'https://huggingface.co/Qwen/Qwen2.5-3B-Instruct-GGUF/resolve/main/qwen2.5-3b-instruct-q4_k_m.gguf';
-const MODEL_PATH = FileSystem.documentDirectory + 'model3b.gguf';
+const BASE = 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/';
+const MODEL_URL = BASE + 'gemma-3-4b-it-Q4_K_M.gguf';
+const MMPROJ_URL = BASE + 'mmproj-model-f16.gguf';
+const DIR = FileSystem.documentDirectory;
+const MODEL_PATH = DIR + 'gemma4b.gguf';
+const MMPROJ_PATH = DIR + 'gemma4b-mmproj.gguf';
 
 const SYSTEM_PROMPT =
-  'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde, kısa ve net cevap ver.';
+  'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Emin olmadığın şeyleri uydurma, bilmiyorsan "bilmiyorum" de. Hesaplamaları adım adım yap.';
 
 export default function App() {
   const [stage, setStage] = useState('checking');
   const [progress, setProgress] = useState(0);
   const [errorText, setErrorText] = useState('');
+  const [vision, setVision] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
+  const [pendingImage, setPendingImage] = useState(null);
   const [busy, setBusy] = useState(false);
   const ctxRef = useRef(null);
   const listRef = useRef(null);
 
   useEffect(() => {
     (async () => {
-      const info = await FileSystem.getInfoAsync(MODEL_PATH);
-      if (info.exists) loadModel();
+      try {
+        await FileSystem.deleteAsync(DIR + 'model.gguf', { idempotent: true });
+        await FileSystem.deleteAsync(DIR + 'model3b.gguf', { idempotent: true });
+      } catch (e) {}
+      const a = await FileSystem.getInfoAsync(MODEL_PATH);
+      const b = await FileSystem.getInfoAsync(MMPROJ_PATH);
+      if (a.exists && b.exists) loadModel();
       else setStage('needModel');
     })();
   }, []);
 
+  async function downloadFile(url, path, from, to) {
+    const info = await FileSystem.getInfoAsync(path);
+    if (info.exists) {
+      setProgress(to);
+      return;
+    }
+    const tmp = path + '.part';
+    const dl = FileSystem.createDownloadResumable(url, tmp, {}, (p) =>
+      setProgress(from + (to - from) * (p.totalBytesWritten / p.totalBytesExpectedToWrite))
+    );
+    await dl.downloadAsync();
+    await FileSystem.moveAsync({ from: tmp, to: path });
+  }
+
   async function downloadModel() {
     try {
       setStage('downloading');
-      const tmp = MODEL_PATH + '.part';
-      const dl = FileSystem.createDownloadResumable(MODEL_URL, tmp, {}, (p) =>
-        setProgress(p.totalBytesWritten / p.totalBytesExpectedToWrite)
-      );
-      await dl.downloadAsync();
-      await FileSystem.moveAsync({ from: tmp, to: MODEL_PATH });
+      await downloadFile(MODEL_URL, MODEL_PATH, 0, 0.75);
+      await downloadFile(MMPROJ_URL, MMPROJ_PATH, 0.75, 1);
       loadModel();
     } catch (e) {
       setErrorText('İndirme başarısız: ' + e.message + '\nİnterneti kontrol edip tekrar dene.');
@@ -54,11 +72,23 @@ export default function App() {
   async function loadModel() {
     try {
       setStage('loading');
-      ctxRef.current = await initLlama({
+      const ctx = await initLlama({
         model: MODEL_PATH.replace('file://', ''),
-        n_ctx: 2048,
+        n_ctx: 4096,
         n_gpu_layers: 0,
+        ctx_shift: false,
       });
+      let ok = false;
+      try {
+        ok = await ctx.initMultimodal({
+          path: MMPROJ_PATH.replace('file://', ''),
+          use_gpu: false,
+        });
+      } catch (e) {
+        ok = false;
+      }
+      setVision(!!ok);
+      ctxRef.current = ctx;
       setStage('ready');
     } catch (e) {
       setErrorText('Model yüklenemedi: ' + e.message);
@@ -66,43 +96,76 @@ export default function App() {
     }
   }
 
+  async function pickImage() {
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ImagePicker.MediaTypeOptions.Images,
+      quality: 0.6,
+    });
+    if (!r.canceled) setPendingImage(r.assets[0].uri);
+  }
+
   async function send() {
     const text = input.trim();
-    if (!text || busy || !ctxRef.current) return;
+    if ((!text && !pendingImage) || busy || !ctxRef.current) return;
+    const userMsg = {
+      role: 'user',
+      content: text || 'Bu fotoğrafı anlat.',
+      image: pendingImage,
+    };
     setInput('');
+    setPendingImage(null);
     setBusy(true);
 
-    const userMsg = { role: 'user', content: text };
     const history = [...messages, userMsg];
-    setMessages([...history, { role: 'assistant', content: '' }]);
+    setMessages([
+      ...history,
+      {
+        role: 'assistant',
+        content: userMsg.image ? 'Fotoğrafa bakıyorum, biraz sürebilir…' : '…',
+      },
+    ]);
 
-    const prompt = [{ role: 'system', content: SYSTEM_PROMPT }, ...history.slice(-10)];
+    const recent = history.slice(-7).map((m) => {
+      if (m === userMsg && m.image) {
+        return {
+          role: 'user',
+          content: [
+            { type: 'text', text: m.content },
+            { type: 'image_url', image_url: { url: m.image } },
+          ],
+        };
+      }
+      return { role: m.role, content: m.image ? '[fotoğraf] ' + m.content : m.content };
+    });
+    const prompt = [{ role: 'system', content: SYSTEM_PROMPT }, ...recent];
+
     let acc = '';
+    const update = (t) =>
+      setMessages((prev) => {
+        const copy = [...prev];
+        copy[copy.length - 1] = { role: 'assistant', content: t };
+        return copy;
+      });
     try {
       await ctxRef.current.completion(
-        { messages: prompt, n_predict: 512, temperature: 0.7, stop: ['<|im_end|>'] },
+        { messages: prompt, n_predict: 768, temperature: 0.6, stop: ['<end_of_turn>'] },
         (d) => {
           acc += d.token;
-          setMessages((prev) => {
-            const copy = [...prev];
-            copy[copy.length - 1] = { role: 'assistant', content: acc };
-            return copy;
-          });
+          update(acc);
         }
       );
     } catch (e) {
-      acc = acc || 'Bir hata oldu: ' + e.message;
-      setMessages((prev) => {
-        const copy = [...prev];
-        copy[copy.length - 1] = { role: 'assistant', content: acc };
-        return copy;
-      });
+      update(acc || 'Bir hata oldu: ' + e.message);
     }
     setBusy(false);
   }
 
   function stop() {
     ctxRef.current?.stopCompletion();
+  }
+
+  function newChat() {
+    if (!busy) setMessages([]);
   }
 
   if (stage !== 'ready') {
@@ -114,7 +177,7 @@ export default function App() {
         {stage === 'needModel' && (
           <>
             <Text style={s.info}>
-              İlk kurulum için yapay zekâ modelini (yaklaşık 1.1 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
+              İlk kurulum için yapay zekâ modelini (yaklaşık 3.3 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
             </Text>
             <TouchableOpacity style={s.btn} onPress={downloadModel}>
               <Text style={s.btnText}>Modeli indir</Text>
@@ -124,7 +187,9 @@ export default function App() {
         {stage === 'downloading' && (
           <>
             <Text style={s.info}>İndiriliyor: %{Math.round(progress * 100)}</Text>
-            <View style={s.barBg}><View style={[s.barFill, { width: `${progress * 100}%` }]} /></View>
+            <View style={s.barBg}>
+              <View style={[s.barFill, { width: `${progress * 100}%` }]} />
+            </View>
           </>
         )}
         {stage === 'loading' && (
@@ -148,23 +213,44 @@ export default function App() {
   return (
     <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
       <StatusBar style="light" />
-      <Text style={s.header}>Jarvis</Text>
+      <View style={s.headerRow}>
+        <Text style={s.header}>Jarvis</Text>
+        <TouchableOpacity onPress={newChat}>
+          <Text style={s.newChat}>Yeni sohbet</Text>
+        </TouchableOpacity>
+      </View>
       <FlatList
         ref={listRef}
         data={messages}
         keyExtractor={(_, i) => String(i)}
         contentContainerStyle={{ padding: 12 }}
         onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
-        ListEmptyComponent={<Text style={s.empty}>Bir şey sor. İnternet kapalıyken de çalışırım.</Text>}
+        ListEmptyComponent={
+          <Text style={s.empty}>
+            Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}. İnternet kapalıyken de çalışırım.
+          </Text>
+        }
         renderItem={({ item }) => (
           <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
-            <Text style={item.role === 'user' ? s.userText : s.botText}>
-              {item.content || '…'}
-            </Text>
+            {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
+            <Text style={item.role === 'user' ? s.userText : s.botText}>{item.content}</Text>
           </View>
         )}
       />
+      {pendingImage ? (
+        <View style={s.preview}>
+          <Image source={{ uri: pendingImage }} style={s.thumb} />
+          <TouchableOpacity onPress={() => setPendingImage(null)}>
+            <Text style={s.remove}>Kaldır</Text>
+          </TouchableOpacity>
+        </View>
+      ) : null}
       <View style={s.inputRow}>
+        {vision && (
+          <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
+            <Text style={s.photoText}>📷</Text>
+          </TouchableOpacity>
+        )}
         <TextInput
           style={s.input}
           value={input}
@@ -192,14 +278,22 @@ const s = StyleSheet.create({
   btnText: { color: '#1A1203', fontSize: 16, fontWeight: '700' },
   barBg: { width: '100%', height: 8, backgroundColor: C.panel, borderRadius: 4 },
   barFill: { height: 8, backgroundColor: C.accent, borderRadius: 4 },
-  header: { color: C.accent, fontSize: 22, fontWeight: '700', paddingHorizontal: 16, paddingBottom: 8 },
+  headerRow: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingHorizontal: 16, paddingBottom: 8 },
+  header: { color: C.accent, fontSize: 22, fontWeight: '700' },
+  newChat: { color: C.text, fontSize: 14, opacity: 0.8 },
   empty: { color: '#6F8798', textAlign: 'center', marginTop: 80, fontSize: 16 },
   bubble: { maxWidth: '85%', padding: 12, borderRadius: 14, marginBottom: 8 },
   user: { alignSelf: 'flex-end', backgroundColor: C.accent },
   bot: { alignSelf: 'flex-start', backgroundColor: C.panel },
   userText: { color: '#1A1203', fontSize: 16 },
   botText: { color: C.text, fontSize: 16, lineHeight: 22 },
+  img: { width: 200, height: 200, borderRadius: 10, marginBottom: 8 },
+  preview: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6 },
+  thumb: { width: 56, height: 56, borderRadius: 8 },
+  remove: { color: C.accent, marginLeft: 12, fontSize: 14 },
   inputRow: { flexDirection: 'row', padding: 10, alignItems: 'flex-end' },
+  photoBtn: { marginRight: 8, backgroundColor: C.panel, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
+  photoText: { fontSize: 20 },
   input: { flex: 1, backgroundColor: C.panel, color: C.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, maxHeight: 120, fontSize: 16 },
   send: { marginLeft: 8, backgroundColor: C.accent, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
   sendText: { color: '#1A1203', fontWeight: '700' },
