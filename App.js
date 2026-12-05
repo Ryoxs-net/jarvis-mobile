@@ -16,6 +16,8 @@ const MMPROJ_URL = BASE + 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf';
 const DIR = FileSystem.documentDirectory;
 const MODEL_PATH = DIR + 'qwenvl3b.gguf';
 const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
+const SIZES = [224, 336, 448];
+const SIZE_NAMES = { 224: 'hızlı', 336: 'orta', 448: 'detaylı' };
 
 const SYSTEM_PROMPT =
   'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Emin olmadığın şeyleri uydurma, bilmiyorsan "bilmiyorum" de. Hesaplamaları adım adım yap.';
@@ -92,6 +94,7 @@ function Main() {
   const [pendingImage, setPendingImage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [bgUri, setBgUri] = useState(null);
+  const [photoSize, setPhotoSize] = useState(336);
   const ctxRef = useRef(null);
   const listRef = useRef(null);
 
@@ -114,6 +117,11 @@ function Main() {
       else setStage('needModel');
     })();
   }, []);
+
+  function cycleSize() {
+    const i = SIZES.indexOf(photoSize);
+    setPhotoSize(SIZES[(i + 1) % SIZES.length]);
+  }
 
   async function clearBackground(reset = true) {
     try {
@@ -195,41 +203,40 @@ function Main() {
   async function pickImage() {
     const r = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 1,
+      quality: 0.8,
     });
     if (r.canceled) return;
     const a = r.assets[0];
-    try {
-      const size = a.width >= a.height ? { width: 448 } : { height: 448 };
-      const out = await ImageManipulator.manipulateAsync(a.uri, [{ resize: size }], {
-        compress: 0.8,
-        format: ImageManipulator.SaveFormat.JPEG,
-      });
-      setPendingImage(out.uri);
-    } catch (e) {
-      setPendingImage(a.uri);
-    }
+    setPendingImage({ uri: a.uri, width: a.width, height: a.height });
   }
 
   async function send() {
     const text = input.trim();
     if ((!text && !pendingImage) || busy || !ctxRef.current) return;
-    const userMsg = {
-      role: 'user',
-      content: text || 'Bu fotoğrafı anlat.',
-      image: pendingImage,
-    };
+    setBusy(true);
+    const picked = pendingImage;
     setInput('');
     setPendingImage(null);
-    setBusy(true);
 
+    let imgUri = null;
+    if (picked) {
+      try {
+        const size = picked.width >= picked.height ? { width: photoSize } : { height: photoSize };
+        const out = await ImageManipulator.manipulateAsync(picked.uri, [{ resize: size }], {
+          compress: 0.8,
+          format: ImageManipulator.SaveFormat.JPEG,
+        });
+        imgUri = out.uri;
+      } catch (e) {
+        imgUri = picked.uri;
+      }
+    }
+
+    const userMsg = { role: 'user', content: text || 'Bu fotoğrafı anlat.', image: imgUri };
     const history = [...messages, userMsg];
     setMessages([
       ...history,
-      {
-        role: 'assistant',
-        content: userMsg.image ? 'Fotoğrafa bakıyorum, biraz sürebilir…' : '…',
-      },
+      { role: 'assistant', content: imgUri ? 'Fotoğrafa bakıyorum… 0 sn' : '…' },
     ]);
 
     const recent = history.slice(-7).map((m) => {
@@ -237,7 +244,7 @@ function Main() {
         return {
           role: 'user',
           content: [
-            { type: 'text', text: m.content },
+            { type: 'text', text: m.content + '\n\nKısa ve net cevap ver.' },
             { type: 'image_url', image_url: { url: m.image } },
           ],
         };
@@ -247,23 +254,53 @@ function Main() {
     const prompt = [{ role: 'system', content: SYSTEM_PROMPT }, ...recent];
 
     let acc = '';
-    const update = (t) =>
+    let first = null;
+    let count = 0;
+    const started = Date.now();
+    const update = (t, stats) =>
       setMessages((prev) => {
         const copy = [...prev];
-        copy[copy.length - 1] = { role: 'assistant', content: t };
+        copy[copy.length - 1] = { role: 'assistant', content: t, stats };
         return copy;
       });
+
+    let timer = null;
+    if (imgUri) {
+      timer = setInterval(() => {
+        if (first === null) {
+          update('Fotoğrafa bakıyorum… ' + Math.round((Date.now() - started) / 1000) + ' sn');
+        }
+      }, 1000);
+    }
+
     try {
       await ctxRef.current.completion(
-        { messages: prompt, n_predict: 768, temperature: 0.6, stop: ['<|im_end|>'] },
+        {
+          messages: prompt,
+          n_predict: imgUri ? 400 : 768,
+          temperature: 0.6,
+          stop: ['<|im_end|>'],
+        },
         (d) => {
+          if (first === null) first = Date.now();
+          count += 1;
           acc += d.token;
           update(acc);
         }
       );
     } catch (e) {
-      update(acc || 'Bir hata oldu: ' + e.message);
+      acc = acc || 'Bir hata oldu: ' + e.message;
     }
+    if (timer) clearInterval(timer);
+
+    const end = Date.now();
+    let stats = null;
+    if (first !== null) {
+      const firstSec = Math.round(((first - started) / 1000) * 10) / 10;
+      const tps = count > 1 ? Math.round(((count - 1) / ((end - first) / 1000)) * 10) / 10 : 0;
+      stats = '⏱ ilk kelime ' + firstSec + ' sn · hız ' + tps + ' tok/sn';
+    }
+    update(acc, stats);
     setBusy(false);
   }
 
@@ -357,6 +394,7 @@ function Main() {
             <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
               {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
               <Text style={item.role === 'user' ? s.userText : s.botText}>{item.content}</Text>
+              {item.stats ? <Text style={s.stats}>{item.stats}</Text> : null}
             </View>
           )}
         />
@@ -364,12 +402,19 @@ function Main() {
           {pendingImage ? (
             <View style={s.previewWrap}>
               <View>
-                <Image source={{ uri: pendingImage }} style={s.thumb} />
+                <Image source={{ uri: pendingImage.uri }} style={s.thumb} />
                 <TouchableOpacity style={s.thumbX} onPress={() => setPendingImage(null)}>
                   <Text style={s.thumbXText}>✕</Text>
                 </TouchableOpacity>
               </View>
             </View>
+          ) : null}
+          {vision ? (
+            <TouchableOpacity style={s.chip} onPress={cycleSize}>
+              <Text style={s.chipText}>
+                📷 Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
+              </Text>
+            </TouchableOpacity>
           ) : null}
           <View style={s.inputRow}>
             <View style={[s.pill, focused && s.pillFocus]}>
@@ -434,6 +479,7 @@ const s = StyleSheet.create({
   bot: { alignSelf: 'flex-start', backgroundColor: C.panel },
   userText: { color: '#1A1203', fontSize: 16 },
   botText: { color: C.text, fontSize: 16, lineHeight: 22 },
+  stats: { color: '#9FB3C2', fontSize: 12, marginTop: 8 },
   img: { width: 200, height: 200, borderRadius: 10, marginBottom: 8 },
   inputArea: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 10 },
   previewWrap: { flexDirection: 'row', paddingLeft: 6, paddingBottom: 10 },
@@ -452,6 +498,16 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   thumbXText: { color: C.accent, fontSize: 11, fontWeight: '700' },
+  chip: {
+    alignSelf: 'flex-start',
+    backgroundColor: C.panel,
+    borderRadius: 14,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    marginBottom: 8,
+    marginLeft: 4,
+  },
+  chipText: { color: C.text, fontSize: 12 },
   inputRow: { flexDirection: 'row', alignItems: 'flex-end' },
   pill: {
     flex: 1,
