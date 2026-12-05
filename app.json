@@ -1,0 +1,12 @@
+{
+  "expo": {
+    "name": "Jarvis Mobile",
+    "slug": "jarvis-mobile",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "userInterfaceStyle": "dark",
+    "android": {
+      "package": "com.jarvis.mobile"
+    }
+  }
+}
