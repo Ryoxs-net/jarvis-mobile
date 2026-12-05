@@ -18,11 +18,61 @@ const MODEL_PATH = DIR + 'qwenvl3b.gguf';
 const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
 const SIZES = [224, 336, 448];
 const SIZE_NAMES = { 224: 'hızlı', 336: 'orta', 448: 'detaylı' };
+const MONO = Platform.select({ android: 'monospace', ios: 'Menlo' });
 
-//const SYSTEM_PROMPT =
-  //'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Emin olmadığın şeyleri uydurma, bilmiyorsan "bilmiyorum" de. Hesaplamaları adımadım yap.';
 const SYSTEM_PROMPT =
   'Sen Jarvis adlısın, kullanıcının samimi, neşeli ve sıcak bir arkadaşısın. Kullanıcıya "sen" diye hitap et, resmi konuşma, doğal ve kısa cümleler kur, arada hafif espri yapabilirsin, ara sıra bir emoji kullan. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Önce soruya net cevap ver, sonra gerekirse kısaca sohbet et. Emin olmadığın şeyleri uydurma, bilmiyorsan dürüstçe "bilmiyorum" de. Hesaplamaları adım adım yap.';
+
+function inline(line) {
+  const parts = line.split(/(\*\*[^*]+\*\*|`[^`]+`)/g);
+  return parts.map((p, i) => {
+    if (p.length > 4 && p.startsWith('**') && p.endsWith('**')) {
+      return <Text key={i} style={s.bold}>{p.slice(2, -2)}</Text>;
+    }
+    if (p.length > 2 && p.startsWith('`') && p.endsWith('`')) {
+      return <Text key={i} style={s.inlineCode}>{p.slice(1, -1)}</Text>;
+    }
+    return p;
+  });
+}
+
+function Markdown({ text }) {
+  const blocks = text.split('```');
+  return (
+    <View>
+      {blocks.map((b, bi) => {
+        if (bi % 2 === 1) {
+          const code = b.replace(/^[^\n]*\n/, '').replace(/\n$/, '');
+          return (
+            <View key={bi} style={s.codeBox}>
+              <Text selectable style={s.codeText}>{code}</Text>
+            </View>
+          );
+        }
+        return b.split('\n').map((ln, li) => {
+          const key = bi + '-' + li;
+          const t = ln.trimEnd();
+          if (!t.trim()) return <View key={key} style={{ height: 6 }} />;
+          const h = t.match(/^(#{1,3})\s+(.*)/);
+          if (h) {
+            return <Text key={key} style={s.h}>{inline(h[2])}</Text>;
+          }
+          const bl = t.match(/^\s*([-*•]|\d+\.)\s+(.*)/);
+          if (bl) {
+            const dot = /\d/.test(bl[1]) ? bl[1] : '•';
+            return (
+              <View key={key} style={s.bulletRow}>
+                <Text style={s.bulletDot}>{dot}</Text>
+                <Text selectable style={[s.botText, { flex: 1 }]}>{inline(bl[2])}</Text>
+              </View>
+            );
+          }
+          return <Text key={key} selectable style={s.botText}>{inline(t)}</Text>;
+        });
+      })}
+    </View>
+  );
+}
 
 function Splash({ onDone }) {
   const { width, height } = Dimensions.get('window');
@@ -386,19 +436,26 @@ function Main() {
           data={messages}
           keyExtractor={(_, i) => String(i)}
           contentContainerStyle={{ padding: 12 }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: true })}
+          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: !busy })}
           ListEmptyComponent={
             <Text style={s.empty}>
               Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}. İnternet kapalıyken de çalışırım.
             </Text>
           }
-          renderItem={({ item }) => (
-            <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
-              {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
-              <Text style={item.role === 'user' ? s.userText : s.botText}>{item.content}</Text>
-              {item.stats ? <Text style={s.stats}>{item.stats}</Text> : null}
-            </View>
-          )}
+          renderItem={({ item, index }) => {
+            const streaming = busy && index === messages.length - 1 && item.role === 'assistant';
+            return (
+              <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
+                {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
+                {item.role === 'user' ? (
+                  <Text style={s.userText}>{item.content}</Text>
+                ) : (
+                  <Markdown text={item.content + (streaming ? ' ▍' : '')} />
+                )}
+                {item.stats ? <Text style={s.stats}>{item.stats}</Text> : null}
+              </View>
+            );
+          }}
         />
         <View style={s.inputArea}>
           {pendingImage ? (
@@ -476,75 +533,19 @@ const s = StyleSheet.create({
   header: { color: C.accent, fontSize: 22, fontWeight: '700' },
   newChat: { color: C.text, fontSize: 14, opacity: 0.85 },
   empty: { color: '#9FB3C2', textAlign: 'center', marginTop: 80, fontSize: 16 },
-  bubble: { maxWidth: '85%', padding: 12, borderRadius: 14, marginBottom: 8 },
+  bubble: { maxWidth: '88%', padding: 12, borderRadius: 14, marginBottom: 8 },
   user: { alignSelf: 'flex-end', backgroundColor: C.accent },
   bot: { alignSelf: 'flex-start', backgroundColor: C.panel },
   userText: { color: '#1A1203', fontSize: 16 },
   botText: { color: C.text, fontSize: 16, lineHeight: 22 },
+  bold: { fontWeight: '700', color: '#FFFFFF' },
+  inlineCode: { fontFamily: MONO, backgroundColor: 'rgba(0,0,0,0.3)', color: C.accent },
+  h: { color: C.accent, fontSize: 17, fontWeight: '700', marginTop: 6, marginBottom: 2 },
+  bulletRow: { flexDirection: 'row', paddingLeft: 4 },
+  bulletDot: { color: C.accent, width: 22, fontSize: 16, lineHeight: 22 },
+  codeBox: { backgroundColor: '#08141C', borderRadius: 10, padding: 10, marginVertical: 6 },
+  codeText: { color: '#CFE3F0', fontFamily: MONO, fontSize: 13 },
   stats: { color: '#9FB3C2', fontSize: 12, marginTop: 8 },
   img: { width: 200, height: 200, borderRadius: 10, marginBottom: 8 },
   inputArea: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 10 },
-  previewWrap: { flexDirection: 'row', paddingLeft: 6, paddingBottom: 10 },
-  thumb: { width: 64, height: 64, borderRadius: 12 },
-  thumbX: {
-    position: 'absolute',
-    top: -6,
-    right: -6,
-    width: 22,
-    height: 22,
-    borderRadius: 11,
-    backgroundColor: '#050C11',
-    borderWidth: 1,
-    borderColor: C.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  thumbXText: { color: C.accent, fontSize: 11, fontWeight: '700' },
-  chip: {
-    alignSelf: 'flex-start',
-    backgroundColor: C.panel,
-    borderRadius: 14,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    marginBottom: 8,
-    marginLeft: 4,
-  },
-  chipText: { color: C.text, fontSize: 12 },
-  inputRow: { flexDirection: 'row', alignItems: 'flex-end' },
-  pill: {
-    flex: 1,
-    minHeight: 48,
-    flexDirection: 'row',
-    alignItems: 'flex-end',
-    backgroundColor: C.panel,
-    borderRadius: 26,
-    borderWidth: 1.5,
-    borderColor: 'transparent',
-    paddingLeft: 6,
-    paddingRight: 8,
-  },
-  pillFocus: { borderColor: C.accent },
-  photoBtn: { width: 40, height: 45, alignItems: 'center', justifyContent: 'center' },
-  photoText: { fontSize: 22 },
-  input: {
-    flex: 1,
-    color: C.text,
-    fontSize: 16,
-    paddingTop: 12,
-    paddingBottom: 12,
-    paddingHorizontal: 8,
-    maxHeight: 130,
-  },
-  send: {
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: C.accent,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  sendOff: { opacity: 0.4 },
-  sendText: { color: '#1A1203', fontSize: 26, fontWeight: '800', marginTop: -2 },
-  stopText: { color: '#1A1203', fontSize: 18, fontWeight: '800' },
-});
+  previewWrap: { flexDirection: 'row', paddingLeft: 6, paddi
