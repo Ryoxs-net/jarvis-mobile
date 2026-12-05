@@ -6,14 +6,15 @@ import {
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
 import { initLlama } from 'llama.rn';
 
-const BASE = 'https://huggingface.co/ggml-org/gemma-3-4b-it-GGUF/resolve/main/';
-const MODEL_URL = BASE + 'gemma-3-4b-it-Q4_K_M.gguf';
-const MMPROJ_URL = BASE + 'mmproj-model-f16.gguf';
+const BASE = 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/';
+const MODEL_URL = BASE + 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf';
+const MMPROJ_URL = BASE + 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf';
 const DIR = FileSystem.documentDirectory;
-const MODEL_PATH = DIR + 'gemma4b.gguf';
-const MMPROJ_PATH = DIR + 'gemma4b-mmproj.gguf';
+const MODEL_PATH = DIR + 'qwenvl3b.gguf';
+const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
 
 const SYSTEM_PROMPT =
   'Sen Jarvis adlı yardımsever bir asistansın. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Emin olmadığın şeyleri uydurma, bilmiyorsan "bilmiyorum" de. Hesaplamaları adım adım yap.';
@@ -32,10 +33,12 @@ export default function App() {
 
   useEffect(() => {
     (async () => {
-      try {
-        await FileSystem.deleteAsync(DIR + 'model.gguf', { idempotent: true });
-        await FileSystem.deleteAsync(DIR + 'model3b.gguf', { idempotent: true });
-      } catch (e) {}
+      const old = ['model.gguf', 'model3b.gguf', 'gemma4b.gguf', 'gemma4b-mmproj.gguf'];
+      for (const f of old) {
+        try {
+          await FileSystem.deleteAsync(DIR + f, { idempotent: true });
+        } catch (e) {}
+      }
       const a = await FileSystem.getInfoAsync(MODEL_PATH);
       const b = await FileSystem.getInfoAsync(MMPROJ_PATH);
       if (a.exists && b.exists) loadModel();
@@ -60,8 +63,8 @@ export default function App() {
   async function downloadModel() {
     try {
       setStage('downloading');
-      await downloadFile(MODEL_URL, MODEL_PATH, 0, 0.75);
-      await downloadFile(MMPROJ_URL, MMPROJ_PATH, 0.75, 1);
+      await downloadFile(MODEL_URL, MODEL_PATH, 0, 0.7);
+      await downloadFile(MMPROJ_URL, MMPROJ_PATH, 0.7, 1);
       loadModel();
     } catch (e) {
       setErrorText('İndirme başarısız: ' + e.message + '\nİnterneti kontrol edip tekrar dene.');
@@ -99,9 +102,20 @@ export default function App() {
   async function pickImage() {
     const r = await ImagePicker.launchImageLibraryAsync({
       mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.6,
+      quality: 1,
     });
-    if (!r.canceled) setPendingImage(r.assets[0].uri);
+    if (r.canceled) return;
+    const a = r.assets[0];
+    try {
+      const size = a.width >= a.height ? { width: 448 } : { height: 448 };
+      const out = await ImageManipulator.manipulateAsync(a.uri, [{ resize: size }], {
+        compress: 0.8,
+        format: ImageManipulator.SaveFormat.JPEG,
+      });
+      setPendingImage(out.uri);
+    } catch (e) {
+      setPendingImage(a.uri);
+    }
   }
 
   async function send() {
@@ -148,7 +162,7 @@ export default function App() {
       });
     try {
       await ctxRef.current.completion(
-        { messages: prompt, n_predict: 768, temperature: 0.6, stop: ['<end_of_turn>'] },
+        { messages: prompt, n_predict: 768, temperature: 0.6, stop: ['<|im_end|>'] },
         (d) => {
           acc += d.token;
           update(acc);
@@ -177,7 +191,7 @@ export default function App() {
         {stage === 'needModel' && (
           <>
             <Text style={s.info}>
-              İlk kurulum için yapay zekâ modelini (yaklaşık 3.3 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
+              İlk kurulum için yapay zekâ modelini (yaklaşık 2.8 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
             </Text>
             <TouchableOpacity style={s.btn} onPress={downloadModel}>
               <Text style={s.btnText}>Modeli indir</Text>
