@@ -88,6 +88,7 @@ function Main() {
   const [vision, setVision] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
+  const [focused, setFocused] = useState(false);
   const [pendingImage, setPendingImage] = useState(null);
   const [busy, setBusy] = useState(false);
   const [bgUri, setBgUri] = useState(null);
@@ -318,6 +319,7 @@ function Main() {
 
   const Wrap = bgUri ? ImageBackground : View;
   const wrapProps = bgUri ? { source: { uri: bgUri }, resizeMode: 'cover' } : {};
+  const canSend = input.trim().length > 0 || !!pendingImage;
 
   return (
     <Wrap style={{ flex: 1, backgroundColor: C.bg }} {...wrapProps}>
@@ -358,31 +360,42 @@ function Main() {
             </View>
           )}
         />
-        {pendingImage ? (
-          <View style={s.preview}>
-            <Image source={{ uri: pendingImage }} style={s.thumb} />
-            <TouchableOpacity onPress={() => setPendingImage(null)}>
-              <Text style={s.remove}>Kaldır</Text>
+        <View style={s.inputArea}>
+          {pendingImage ? (
+            <View style={s.previewWrap}>
+              <View>
+                <Image source={{ uri: pendingImage }} style={s.thumb} />
+                <TouchableOpacity style={s.thumbX} onPress={() => setPendingImage(null)}>
+                  <Text style={s.thumbXText}>✕</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : null}
+          <View style={s.inputRow}>
+            <View style={[s.pill, focused && s.pillFocus]}>
+              {vision ? (
+                <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
+                  <Text style={s.photoText}>📷</Text>
+                </TouchableOpacity>
+              ) : null}
+              <TextInput
+                style={s.input}
+                value={input}
+                onChangeText={setInput}
+                onFocus={() => setFocused(true)}
+                onBlur={() => setFocused(false)}
+                placeholder="Jarvis'e yaz…"
+                placeholderTextColor="#6F8798"
+                multiline
+              />
+            </View>
+            <TouchableOpacity
+              style={[s.send, !busy && !canSend && s.sendOff]}
+              onPress={busy ? stop : send}
+            >
+              <Text style={busy ? s.stopText : s.sendText}>{busy ? '■' : '↑'}</Text>
             </TouchableOpacity>
           </View>
-        ) : null}
-        <View style={s.inputRow}>
-          {vision && (
-            <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
-              <Text style={s.photoText}>📷</Text>
-            </TouchableOpacity>
-          )}
-          <TextInput
-            style={s.input}
-            value={input}
-            onChangeText={setInput}
-            placeholder="Mesaj yaz…"
-            placeholderTextColor="#6F8798"
-            multiline
-          />
-          <TouchableOpacity style={s.send} onPress={busy ? stop : send}>
-            <Text style={s.sendText}>{busy ? 'Dur' : 'Gönder'}</Text>
-          </TouchableOpacity>
         </View>
       </KeyboardAvoidingView>
     </Wrap>
@@ -422,13 +435,58 @@ const s = StyleSheet.create({
   userText: { color: '#1A1203', fontSize: 16 },
   botText: { color: C.text, fontSize: 16, lineHeight: 22 },
   img: { width: 200, height: 200, borderRadius: 10, marginBottom: 8 },
-  preview: { flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingTop: 6 },
-  thumb: { width: 56, height: 56, borderRadius: 8 },
-  remove: { color: C.accent, marginLeft: 12, fontSize: 14 },
-  inputRow: { flexDirection: 'row', padding: 10, alignItems: 'flex-end' },
-  photoBtn: { marginRight: 8, backgroundColor: C.panel, borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  photoText: { fontSize: 20 },
-  input: { flex: 1, backgroundColor: C.panel, color: C.text, borderRadius: 12, paddingHorizontal: 14, paddingVertical: 10, maxHeight: 120, fontSize: 16 },
-  send: { marginLeft: 8, backgroundColor: C.accent, borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
-  sendText: { color: '#1A1203', fontWeight: '700' },
+  inputArea: { paddingHorizontal: 10, paddingTop: 6, paddingBottom: 10 },
+  previewWrap: { flexDirection: 'row', paddingLeft: 6, paddingBottom: 10 },
+  thumb: { width: 64, height: 64, borderRadius: 12 },
+  thumbX: {
+    position: 'absolute',
+    top: -6,
+    right: -6,
+    width: 22,
+    height: 22,
+    borderRadius: 11,
+    backgroundColor: '#050C11',
+    borderWidth: 1,
+    borderColor: C.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  thumbXText: { color: C.accent, fontSize: 11, fontWeight: '700' },
+  inputRow: { flexDirection: 'row', alignItems: 'flex-end' },
+  pill: {
+    flex: 1,
+    minHeight: 48,
+    flexDirection: 'row',
+    alignItems: 'flex-end',
+    backgroundColor: C.panel,
+    borderRadius: 26,
+    borderWidth: 1.5,
+    borderColor: 'transparent',
+    paddingLeft: 6,
+    paddingRight: 8,
+  },
+  pillFocus: { borderColor: C.accent },
+  photoBtn: { width: 40, height: 45, alignItems: 'center', justifyContent: 'center' },
+  photoText: { fontSize: 22 },
+  input: {
+    flex: 1,
+    color: C.text,
+    fontSize: 16,
+    paddingTop: 12,
+    paddingBottom: 12,
+    paddingHorizontal: 8,
+    maxHeight: 130,
+  },
+  send: {
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: C.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  sendOff: { opacity: 0.4 },
+  sendText: { color: '#1A1203', fontSize: 26, fontWeight: '800', marginTop: -2 },
+  stopText: { color: '#1A1203', fontSize: 18, fontWeight: '800' },
 });
