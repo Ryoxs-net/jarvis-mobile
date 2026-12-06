@@ -369,12 +369,12 @@ function Main() {
     setTranscribing(false);
     if (text) send(text, true);
     else Alert.alert('Anlayamadım', 'Tekrar dener misin?');
-  }  }
+  }
 
   async function send(textOverride, forceSpeak) {
     const text = (typeof textOverride === 'string' ? textOverride : input).trim();
-    if ((!text && !pendingImage) || busy || !ctxRef.current) return; 
-        if (!pendingImage) {
+    if ((!text && !pendingImage) || busy || !ctxRef.current) return;
+    if (!pendingImage) {
       const cmd = await handleCommand(text);
       if (cmd) {
         setInput('');
@@ -390,7 +390,7 @@ function Main() {
         }
         return;
       }
-        }
+    }
     setBusy(true);
     startedRef.current = false;
     stopSpeech();
@@ -598,85 +598,4 @@ function Main() {
             return (
               <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
                 {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
-                {item.role === 'user' ? (
-                  <Text style={s.userText}>{item.content}</Text>
-                ) : (
-                  <Markdown text={item.content + (streaming ? ' ▍' : '')} />
-                )}
-                {item.stats ? <Text style={s.stats}>{item.stats}</Text> : null}
-              </View>
-            );
-          }}
-        />
-        <View style={s.inputArea}>
-          {pendingImage ? (
-            <View style={s.previewWrap}>
-              <View>                <Image source={{ uri: pendingImage.uri }} style={s.thumb} />
-                <TouchableOpacity style={s.thumbX} onPress={() => setPendingImage(null)}>
-                  <Ionicons name="close" size={14} color={iconColor(s.thumbXText, '#fff')} />
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : null}
-          {listening || transcribing ? (
-            <View style={s.chip}>
-              <Text style={s.chipText}>
-                {listening ? 'Dinliyorum… bitirince dur simgesine dokun' : 'Ne dediğini çözüyorum…'}
-              </Text>
-            </View>
-          ) : null}
-          {vision ? (
-            <TouchableOpacity style={s.chip} onPress={cycleSize}>
-              <Text style={s.chipText}>
-                Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-          <View style={s.inputRow}>
-            <View style={[s.pill, focused && s.pillFocus]}>
-              {vision ? (
-                <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
-                  <Ionicons name="image-outline" size={24} color={pc} />
-                </TouchableOpacity>
-              ) : null}
-              {micReady ? (
-                <TouchableOpacity
-                  style={s.photoBtn}
-                  onPress={listening ? stopListening : startListening}
-                  disabled={busy || transcribing}
-                >
-                  {transcribing ? (
-                    <ActivityIndicator size="small" color={pc} />
-                  ) : (
-                    <Ionicons
-                      name={listening ? 'stop-circle' : 'mic-outline'}
-                      size={24}
-                      color={listening ? '#FF4D4F' : pc}
-                    />
-                  )}
-                </TouchableOpacity>
-              ) : null}
-              <TextInput
-                style={s.input}
-                value={input}
-                onChangeText={setInput}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                placeholder="Jarvis'e yaz…"
-                placeholderTextColor="#6F8798"
-                multiline
-              />
-            </View>
-            <TouchableOpacity
-              style={[s.send, !busy && !canSend && s.sendOff]}
-              onPress={() => (busy ? stop() : send())}
-            >
-              <Ionicons name={busy ? 'stop' : 'arrow-up'} size={busy ? 18 : 22} color={sendColor} />
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Wrap>
-  );
-}
-              
+    
