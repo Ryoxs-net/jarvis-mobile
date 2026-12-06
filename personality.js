@@ -18,12 +18,18 @@ export const GREETINGS = {
   female: 'Salam, nə var nə yox? 😎',
 };
 
-// Dərs/summativ sualları üçün dəqiqlik göstərişi
+// Dərs/summativ sualları üçün: net və dəqiq cavab qaydaları
 export const ACCURACY_PROMPT =
-  '\n\nDərs suallarına (riyaziyyat, fizika, kimya, biologiya, tarix, dil və s.) ' +
-  'dəqiq, düzgün və addım-addım cavab ver. Hesablamada hər addımı göstər və ' +
-  'sonda nəticəni yoxla. Əmin olmadığın şeyi uydurma, "bu barədə əmin deyiləm" de. ' +
-  'Məktəb səviyyəsinə uyğun, aydın izah et. Sadə söhbətdə isə qısa cavab ver.';
+  '\n\nSuallara NET cavab ver:\n' +
+  '1) Cavabı birinci sətirdə birbaşa de, uzun giriş yazma.\n' +
+  '2) Sonra qısa izahat ver (2-4 cümlə).\n' +
+  '3) Riyaziyyat, fizika, kimya məsələlərində hər addımı sıra ilə göstər, ' +
+  'sonda "Cavab: ..." yaz və nəticəni bir də yoxla.\n' +
+  '4) Test sualında düzgün variantı seç və niyə düzgün olduğunu bir cümlə ilə yaz.\n' +
+  '5) Dərs suallarında zarafat etmə, yalnız faktları yaz.\n' +
+  '6) Əmin olmadığın şeyi uydurma, "Bu barədə əmin deyiləm" de.\n' +
+  '7) Cavabı sadə Azərbaycan dilində, məktəb səviyyəsinə uyğun yaz. ' +
+  'Sadə söhbətdə isə qısa və səmimi cavab ver.';
 
 // Modelə əlavə göstəriş – seçilən xarakterə görə danışıq tərzi
 export const STYLE_PROMPTS = {
