@@ -1,4 +1,3 @@
-
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, FlatList,
@@ -15,6 +14,8 @@ import { C, s } from './styles';
 import Markdown from './Markdown';
 import SplashScreen from './SplashScreen';
 import SetupScreen from './SetupScreen';
+import GenderScreen from './GenderScreen';
+import { getLocalReply, GREETINGS } from './personality';
 import { handleCommand } from './commands';
 import { micStart, micStop } from './mic';
 import { downloadAll, loadAll } from './model';
@@ -26,6 +27,31 @@ import {
 
 export default function App() {
   const [splash, setSplash] = useState(true);
+  // undefined = hələ yoxlanılır, null = seçilməyib, 'male' | 'female' = seçilib
+  const [gender, setGender] = useState(undefined);
+
+  useEffect(() => {
+    (async () => {
+      try {
+        const info = await FileSystem.getInfoAsync(DIR + 'gender.txt');
+        if (info.exists) {
+          const g = (
+            await FileSystem.readAsStringAsync(DIR + 'gender.txt')
+          ).trim();
+          setGender(g === 'male' || g === 'female' ? g : null);
+          return;
+        }
+      } catch (e) {}
+      setGender(null);
+    })();
+  }, []);
+
+  async function chooseGender(g) {
+    try {
+      await FileSystem.writeAsStringAsync(DIR + 'gender.txt', g);
+    } catch (e) {}
+    setGender(g);
+  }
 
   if (splash) {
     return (
@@ -35,10 +61,18 @@ export default function App() {
     );
   }
 
-  return <Main />;
+  if (gender === undefined) {
+    return <View style={{ flex: 1, backgroundColor: '#070B14' }} />;
+  }
+
+  if (gender === null) {
+    return <GenderScreen onSelect={chooseGender} />;
+  }
+
+  return <Main gender={gender} />;
 }
 
-function Main() {
+function Main({ gender }) {
   const [stage, setStage] = useState('checking');
   const [progress, setProgress] = useState(0);
   const [errorText, setErrorText] = useState('');
@@ -269,7 +303,7 @@ function Main() {
     }
 
     if (!pendingImage) {
-      const cmd = await handleCommand(text);
+      const cmd = getLocalReply(text) || (await handleCommand(text));
 
       if (cmd) {
         setInput('');
@@ -581,7 +615,7 @@ function Main() {
           }
           ListEmptyComponent={
             <Text style={s.empty}>
-              Salam! Mən Aze AI-yam. Mənə sual ver
+              {GREETINGS[gender]} Mən Aze AI-yam. Mənə sual ver
               {vision ? ' və ya şəkil göndər' : ''}
               {micReady ? ', yaxud mikrofonla danış' : ''}.
             </Text>
@@ -734,5 +768,5 @@ function Main() {
       </KeyboardAvoidingView>
     </Wrap>
   );
-  }
-        
+          }
+                  
