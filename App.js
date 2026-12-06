@@ -15,7 +15,10 @@ import Markdown from './Markdown';
 import SplashScreen from './SplashScreen';
 import SetupScreen from './SetupScreen';
 import GenderScreen from './GenderScreen';
-import { getLocalReply, GREETINGS } from './personality';
+import HomeHero from './HomeHero';
+import {
+  getLocalReply, GREETINGS, STYLE_PROMPTS, speechOptions,
+} from './personality';
 import { handleCommand } from './commands';
 import { micStart, micStop } from './mic';
 import { downloadAll, loadAll } from './model';
@@ -93,6 +96,7 @@ function Main({ gender }) {
   const whisperRef = useRef(null);
   const listRef = useRef(null);
   const startedRef = useRef(false);
+  const inputRef = useRef(null);
 
   useEffect(() => {
     (async () => {
@@ -137,6 +141,31 @@ function Main({ gender }) {
   function toggleSpeak() {
     stopSpeech();
     setSpeak(!speak);
+  }
+
+  async function speakText(text) {
+    try {
+      const opts = speechOptions(gender);
+      let voice;
+
+      try {
+        const voices = await Speech.getAvailableVoicesAsync();
+        const az = voices.filter((v) =>
+          (v.language || '').toLowerCase().startsWith('az')
+        );
+
+        if (gender === 'female') {
+          const f = az.find((v) =>
+            /female|woman|qad[ıi]n/i.test(v.name || v.identifier || '')
+          );
+          if (f) voice = f.identifier;
+        } else if (az.length) {
+          voice = az[0].identifier;
+        }
+      } catch (e) {}
+
+      Speech.speak(cleanForSpeech(text), { ...opts, voice });
+    } catch (e) {}
   }
 
   async function clearBackground(reset = true) {
@@ -303,7 +332,7 @@ function Main({ gender }) {
     }
 
     if (!pendingImage) {
-      const cmd = getLocalReply(text) || (await handleCommand(text));
+      const cmd = getLocalReply(text, gender) || (await handleCommand(text));
 
       if (cmd) {
         setInput('');
@@ -315,11 +344,7 @@ function Main({ gender }) {
         ]);
 
         if (speak || forceSpeak === true) {
-          try {
-            Speech.speak(cleanForSpeech(cmd), {
-              language: 'az-AZ',
-            });
-          } catch (e) {}
+          speakText(cmd);
         }
 
         return;
@@ -400,7 +425,7 @@ function Main({ gender }) {
     });
 
     const prompt = [
-      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'system', content: SYSTEM_PROMPT + STYLE_PROMPTS[gender] },
       ...recent,
     ];
 
@@ -485,11 +510,7 @@ function Main({ gender }) {
     setBusy(false);
 
     if ((speak || forceSpeak === true) && acc) {
-      try {
-        Speech.speak(cleanForSpeech(acc), {
-          language: 'az-AZ',
-        });
-      } catch (e) {}
+      speakText(acc);
     }
   }
 
@@ -552,7 +573,18 @@ function Main({ gender }) {
         <StatusBar style="light" />
 
         <View style={s.headerRow}>
-          <Text style={s.header}>Aze AI</Text>
+          <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+            <Image
+              source={require('./logo.png')}
+              style={{ width: 44, height: 44, borderRadius: 12, marginRight: 10 }}
+            />
+            <View>
+              <Text style={s.header}>Aze AI</Text>
+              <Text style={{ color: '#9DB4C6', fontSize: 12 }}>
+                Azərbaycan dilində süni intellekt
+              </Text>
+            </View>
+          </View>
 
           <View style={[s.headerBtns, { alignItems: 'center' }]}>
             <TouchableOpacity
@@ -614,11 +646,12 @@ function Main({ gender }) {
             })
           }
           ListEmptyComponent={
-            <Text style={s.empty}>
-              {GREETINGS[gender]} Mən Aze AI-yam. Mənə sual ver
-              {vision ? ' və ya şəkil göndər' : ''}
-              {micReady ? ', yaxud mikrofonla danış' : ''}.
-            </Text>
+            <HomeHero
+              gender={gender}
+              micReady={micReady}
+              onChat={() => inputRef.current?.focus()}
+              onVoice={startListening}
+            />
           }
           renderItem={({ item, index }) => {
             const streaming =
@@ -742,6 +775,7 @@ function Main({ gender }) {
               ) : null}
 
               <TextInput
+                ref={inputRef}
                 style={s.input}
                 value={input}
                 onChangeText={setInput}
@@ -765,7 +799,4 @@ function Main({ gender }) {
             </TouchableOpacity>
           </View>
         </View>
-      </KeyboardAvoidingView>
-    </Wrap>
-  );
-}
+      </Keyboar
