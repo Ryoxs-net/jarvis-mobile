@@ -18,8 +18,17 @@ jobs:
           distribution: temurin
           java-version: 17
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
       - name: Install dependencies
         run: npm install
+
+      - name: Make icon
+        run: |
+          pip install pillow
+          python make_icon.py
 
       - name: Generate Android project
         run: npx expo prebuild --platform android --no-install
