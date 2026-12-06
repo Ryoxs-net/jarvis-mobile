@@ -17,7 +17,7 @@ import SetupScreen from './SetupScreen';
 import GenderScreen from './GenderScreen';
 import HomeHero from './HomeHero';
 import {
-  getLocalReply, GREETINGS, STYLE_PROMPTS, speechOptions,
+  getLocalReply, GREETINGS, STYLE_PROMPTS, ACCURACY_PROMPT, speechOptions,
 } from './personality';
 import { handleCommand } from './commands';
 import { micStart, micStop } from './mic';
@@ -425,7 +425,7 @@ function Main({ gender }) {
     });
 
     const prompt = [
-      { role: 'system', content: SYSTEM_PROMPT + STYLE_PROMPTS[gender] },
+      { role: 'system', content: SYSTEM_PROMPT + STYLE_PROMPTS[gender] + ACCURACY_PROMPT },
       ...recent,
     ];
 
@@ -467,8 +467,8 @@ function Main({ gender }) {
       await ctxRef.current.completion(
         {
           messages: prompt,
-          n_predict: imgUri ? 400 : 768,
-          temperature: 0.6,
+          n_predict: imgUri ? 400 : 1024,
+          temperature: 0.3,
           stop: ['<|im_end|>'],
         },
         (d) => {
@@ -797,6 +797,4 @@ function Main({ gender }) {
                 color={sendColor}
               />
             </TouchableOpacity>
-          </View>
-        </View>
-      </Keyboar
+          </V
