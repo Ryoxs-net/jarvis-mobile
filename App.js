@@ -16,6 +16,7 @@ import { Buffer } from 'buffer';
 import { Ionicons } from '@expo/vector-icons';
 import { C, s } from './styles';
 import Markdown from './Markdown';
+import { handleCommand } from './commands';
 
 const BASE = 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/';
 const MODEL_URL = BASE + 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf';
@@ -368,11 +369,28 @@ function Main() {
     setTranscribing(false);
     if (text) send(text, true);
     else Alert.alert('Anlayamadım', 'Tekrar dener misin?');
-  }
+  }  }
 
   async function send(textOverride, forceSpeak) {
     const text = (typeof textOverride === 'string' ? textOverride : input).trim();
-    if ((!text && !pendingImage) || busy || !ctxRef.current) return;
+    if ((!text && !pendingImage) || busy || !ctxRef.current) return; 
+        if (!pendingImage) {
+      const cmd = await handleCommand(text);
+      if (cmd) {
+        setInput('');
+        setMessages((prev) => [
+          ...prev,
+          { role: 'user', content: text },
+          { role: 'assistant', content: cmd },
+        ]);
+        if (speak || forceSpeak === true) {
+          try {
+            Speech.speak(cleanForSpeech(cmd), { language: 'tr-TR' });
+          } catch (e) {}
+        }
+        return;
+      }
+        }
     setBusy(true);
     startedRef.current = false;
     stopSpeech();
