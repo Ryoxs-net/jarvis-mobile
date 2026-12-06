@@ -768,5 +768,4 @@ function Main({ gender }) {
       </KeyboardAvoidingView>
     </Wrap>
   );
-          }
-                  
+}
