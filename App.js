@@ -8,6 +8,7 @@ import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as Speech from 'expo-speech';
 import { initLlama } from 'llama.rn';
 import { C, s } from './styles';
 import Markdown from './Markdown';
@@ -23,6 +24,27 @@ const SIZE_NAMES = { 224: 'hızlı', 336: 'orta', 448: 'detaylı' };
 
 const SYSTEM_PROMPT =
   'Sen Jarvis adlısın, kullanıcının samimi, neşeli ve sıcak bir arkadaşısın. Kullanıcıya "sen" diye hitap et, resmi konuşma, doğal ve kısa cümleler kur, arada hafif espri yapabilirsin, ara sıra bir emoji kullan. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Önce soruya net cevap ver, sonra gerekirse kısaca sohbet et. Emin olmadığın şeyleri uydurma, bilmiyorsan dürüstçe "bilmiyorum" de. Hesaplamaları adım adım yap.';
+
+// Sesli okuma için metni temizler (markdown, emoji, kod blokları)
+function cleanForSpeech(t) {
+  try {
+    return String(t)
+      .replace(/```[\s\S]*?```/g, ' kod bloğu ')
+      .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+      .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+      .replace(/[*_#`>~|]/g, '')
+      .replace(/\s+/g, ' ')
+      .trim();
+  } catch (e) {
+    return String(t);
+  }
+}
+
+function stopSpeech() {
+  try {
+    Speech.stop();
+  } catch (e) {}
+}
 
 function Splash({ onDone }) {
   const { width, height } = Dimensions.get('window');
@@ -97,19 +119,10 @@ function Main() {
   const [busy, setBusy] = useState(false);
   const [bgUri, setBgUri] = useState(null);
   const [photoSize, setPhotoSize] = useState(336);
+  const [speak, setSpeak] = useState(false);
   const ctxRef = useRef(null);
   const listRef = useRef(null);
-  const [speak, setSpeak] = useState(false);
-
-function cleanForSpeech(t) {
-  return t
-    .replace(/```[\s\S]*?```/g, ' kod bloğu ')
-    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
-    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
-    .replace(/[*_#`>~|]/g, '')
-    .replace(/\s+/g, ' ')
-    .trim();
-  }
+  const startedRef = useRef(false);
 
   useEffect(() => {
     (async () => {
@@ -134,6 +147,11 @@ function cleanForSpeech(t) {
   function cycleSize() {
     const i = SIZES.indexOf(photoSize);
     setPhotoSize(SIZES[(i + 1) % SIZES.length]);
+  }
+
+  function toggleSpeak() {
+    stopSpeech();
+    setSpeak(!speak);
   }
 
   async function clearBackground(reset = true) {
@@ -205,15 +223,18 @@ function cleanForSpeech(t) {
         ok = false;
       }
       setVision(!!ok);
+
+      // Isınma: ilk mesajın yavaş gelmemesi için modele bir kere boş cevap yazdırıyoruz
       try {
-  await ctx.completion({
-    messages: [
-      { role: 'system', content: SYSTEM_PROMPT },
-      { role: 'user', content: 'Merhaba' },
-    ],
-    n_predict: 1,
-  });
-} catch (e) {}
+        await ctx.completion({
+          messages: [
+            { role: 'system', content: SYSTEM_PROMPT },
+            { role: 'user', content: 'Merhaba' },
+          ],
+          n_predict: 1,
+        });
+      } catch (e) {}
+
       ctxRef.current = ctx;
       setStage('ready');
     } catch (e) {
@@ -236,7 +257,8 @@ function cleanForSpeech(t) {
     const text = input.trim();
     if ((!text && !pendingImage) || busy || !ctxRef.current) return;
     setBusy(true);
-    Speech.stop();
+    startedRef.current = false;
+    stopSpeech();
     const picked = pendingImage;
     setInput('');
     setPendingImage(null);
@@ -306,6 +328,7 @@ function cleanForSpeech(t) {
         },
         (d) => {
           if (first === null) first = Date.now();
+          startedRef.current = true;
           count += 1;
           acc += d.token;
           update(acc);
@@ -325,18 +348,28 @@ function cleanForSpeech(t) {
     }
     update(acc, stats);
     setBusy(false);
+
     if (speak && acc) {
-  Speech.speak(cleanForSpeech(acc), { language: 'tr-TR' });
-        }
+      try {
+        Speech.speak(cleanForSpeech(acc), { language: 'tr-TR' });
+      } catch (e) {}
+    }
   }
 
   function stop() {
-  ctxRef.current?.stopCompletion();
-  Speech.stop();
+    // Model daha ilk kelimeyi yazmadan durdurmaya çalışmak telefonu çökertebiliyor
+    if (!startedRef.current) return;
+    try {
+      ctxRef.current?.stopCompletion();
+    } catch (e) {}
+    stopSpeech();
   }
 
   function newChat() {
-    if (!busy) setMessages([]);
+    if (!busy) {
+      stopSpeech();
+      setMessages([]);
+    }
   }
 
   if (stage !== 'ready') {
@@ -350,9 +383,6 @@ function cleanForSpeech(t) {
             <Text style={s.info}>
               İlk kurulum için yapay zekâ modelini (yaklaşık 2.8 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
             </Text>
-          <TouchableOpacity onPress={() => { Speech.stop(); setSpeak(!speak); }}>
-  <Text style={s.newChat}>{speak ? '🔊' : '🔇'}</Text>
-</TouchableOpacity>
             <TouchableOpacity style={s.btn} onPress={downloadModel}>
               <Text style={s.btnText}>Modeli indir</Text>
             </TouchableOpacity>
@@ -396,6 +426,9 @@ function cleanForSpeech(t) {
         <View style={s.headerRow}>
           <Text style={s.header}>Jarvis</Text>
           <View style={s.headerBtns}>
+            <TouchableOpacity onPress={toggleSpeak}>
+              <Text style={s.newChat}>{speak ? '🔊' : '🔇'}</Text>
+            </TouchableOpacity>
             {bgUri ? (
               <TouchableOpacity onPress={() => clearBackground()}>
                 <Text style={s.newChat}>Varsayılan</Text>
@@ -449,7 +482,7 @@ function cleanForSpeech(t) {
           {vision ? (
             <TouchableOpacity style={s.chip} onPress={cycleSize}>
               <Text style={s.chipText}>
-                + Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
+                📷 Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
               </Text>
             </TouchableOpacity>
           ) : null}
@@ -483,3 +516,4 @@ function cleanForSpeech(t) {
     </Wrap>
   );
                         }
+    
