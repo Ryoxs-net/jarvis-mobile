@@ -8,7 +8,7 @@
     "icon": "./assets/icon.png",
     "android": {
       "package": "com.jarvis.mobile",
-      "permissions": ["RECORD_AUDIO"],
+      "permissions": ["RECORD_AUDIO", "com.android.alarm.permission.SET_ALARM"],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-foreground.png",
         "backgroundColor": "#0F1E28"
