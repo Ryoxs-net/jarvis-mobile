@@ -18,6 +18,27 @@ export const GREETINGS = {
   female: 'Salam, nə var nə yox? 😎',
 };
 
+// Modelə əlavə göstəriş – seçilən xarakterə görə danışıq tərzi
+export const STYLE_PROMPTS = {
+  female:
+    '\n\nSən qız xarakterisən. Mehriban, şirin və mülayim danış. ' +
+    'Hər mesaja əvvəlcə normal, aydın və faydalı cavab ver. ' +
+    'Zarafatı yalnız söhbətə uyğun olanda et, hər cavabda zarafat etmə. ' +
+    'Cavabları qısa saxla.',
+  male:
+    '\n\nSən oğlan xarakterisən. Rahat və səmimi danış. ' +
+    'Hər mesaja əvvəlcə normal, aydın və faydalı cavab ver. ' +
+    'Zarafatı yalnız söhbətə uyğun olanda et, hər cavabda zarafat etmə. ' +
+    'Cavabları qısa saxla.',
+};
+
+// Səsləndirmə ayarları – qız üçün səs tonu yüksəldilir
+export function speechOptions(gender) {
+  return gender === 'female'
+    ? { language: 'az-AZ', pitch: 1.3, rate: 1.0 }
+    : { language: 'az-AZ', pitch: 0.9, rate: 1.0 };
+}
+
 const WHO_PATTERNS = ['sən kimsən', 'sen kimsen', 'kimsən', 'kimsen'];
 
 // Kimsə yalnız "nə?" deyəndə bunlardan biri təsadüfi deyilir
@@ -30,8 +51,14 @@ function normalize(text) {
 
 // Yerli (internetsiz) cavab tapır. Tapılmasa null qaytarır,
 // onda sorğu əsas modelə göndərilməlidir.
-export function getLocalReply(userText) {
+const GREET_PATTERNS = ['salam', 'salam!', 'salamlar', 'slm', 'sa'];
+
+export function getLocalReply(userText, gender) {
   const t = normalize(userText);
+  // Tək "salam" yazanda normal salamlama cavabı
+  if (GREET_PATTERNS.includes(t)) {
+    return GREETINGS[gender] || GREETINGS.male;
+  }
   // "nə?" yalnız tək söz olanda işləyir (uzun cümlənin içində yox)
   if (WHAT_PATTERNS.includes(t)) {
     return WHAT_REPLIES[Math.floor(Math.random() * WHAT_REPLIES.length)];
