@@ -27,14 +27,15 @@ import {
 export default function App() {
   const [splash, setSplash] = useState(true);
 
-  return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Main />
-      {splash && (
+  if (splash) {
+    return (
+      <View style={{ flex: 1, backgroundColor: '#070B14' }}>
         <SplashScreen onFinish={() => setSplash(false)} />
-      )}
-    </View>
-  );
+      </View>
+    );
+  }
+
+  return <Main />;
 }
 
 function Main() {
