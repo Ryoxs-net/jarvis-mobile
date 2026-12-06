@@ -99,6 +99,17 @@ function Main() {
   const [photoSize, setPhotoSize] = useState(336);
   const ctxRef = useRef(null);
   const listRef = useRef(null);
+  const [speak, setSpeak] = useState(false);
+
+function cleanForSpeech(t) {
+  return t
+    .replace(/```[\s\S]*?```/g, ' kod bloğu ')
+    .replace(/\[([^\]]*)\]\([^)]*\)/g, '$1')
+    .replace(/[\u{1F300}-\u{1FAFF}\u{2600}-\u{27BF}]/gu, '')
+    .replace(/[*_#`>~|]/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
+  }
 
   useEffect(() => {
     (async () => {
@@ -216,6 +227,7 @@ function Main() {
     const text = input.trim();
     if ((!text && !pendingImage) || busy || !ctxRef.current) return;
     setBusy(true);
+    Speech.stop();
     const picked = pendingImage;
     setInput('');
     setPendingImage(null);
@@ -304,10 +316,14 @@ function Main() {
     }
     update(acc, stats);
     setBusy(false);
+    if (speak && acc) {
+  Speech.speak(cleanForSpeech(acc), { language: 'tr-TR' });
+        }
   }
 
   function stop() {
-    ctxRef.current?.stopCompletion();
+  ctxRef.current?.stopCompletion();
+  Speech.stop();
   }
 
   function newChat() {
@@ -325,6 +341,9 @@ function Main() {
             <Text style={s.info}>
               İlk kurulum için yapay zekâ modelini (yaklaşık 2.8 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
             </Text>
+          <TouchableOpacity onPress={() => { Speech.stop(); setSpeak(!speak); }}>
+  <Text style={s.newChat}>{speak ? '🔊' : '🔇'}</Text>
+</TouchableOpacity>
             <TouchableOpacity style={s.btn} onPress={downloadModel}>
               <Text style={s.btnText}>Modeli indir</Text>
             </TouchableOpacity>
@@ -421,7 +440,7 @@ function Main() {
           {vision ? (
             <TouchableOpacity style={s.chip} onPress={cycleSize}>
               <Text style={s.chipText}>
-                📷 Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
+                + Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
               </Text>
             </TouchableOpacity>
           ) : null}
