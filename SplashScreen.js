@@ -9,7 +9,7 @@ import {
 } from 'react-native';
 
 export default function SplashScreen({ onFinish }) {
-  const scale = useRef(new Animated.Value(0.5)).current;
+  const scale = useRef(new Animated.Value(0.4)).current;
   const opacity = useRef(new Animated.Value(0)).current;
   const glow = useRef(new Animated.Value(0.3)).current;
   const progress = useRef(new Animated.Value(0)).current;
@@ -19,7 +19,6 @@ export default function SplashScreen({ onFinish }) {
       Animated.spring(scale, {
         toValue: 1,
         friction: 5,
-        tension: 45,
         useNativeDriver: true,
       }),
       Animated.timing(opacity, {
@@ -29,7 +28,7 @@ export default function SplashScreen({ onFinish }) {
       }),
       Animated.timing(progress, {
         toValue: 1,
-        duration: 2400,
+        duration: 2500,
         useNativeDriver: false,
       }),
     ]).start();
@@ -38,12 +37,12 @@ export default function SplashScreen({ onFinish }) {
       Animated.sequence([
         Animated.timing(glow, {
           toValue: 1,
-          duration: 900,
+          duration: 800,
           useNativeDriver: true,
         }),
         Animated.timing(glow, {
           toValue: 0.3,
-          duration: 900,
+          duration: 800,
           useNativeDriver: true,
         }),
       ])
@@ -53,8 +52,8 @@ export default function SplashScreen({ onFinish }) {
 
     const timer = setTimeout(() => {
       pulse.stop();
-      if (onFinish) onFinish();
-    }, 2800);
+      onFinish?.();
+    }, 3000);
 
     return () => {
       clearTimeout(timer);
@@ -71,7 +70,7 @@ export default function SplashScreen({ onFinish }) {
 
       <Animated.View
         style={[
-          styles.logoCircle,
+          styles.logo,
           {
             opacity,
             transform: [{ scale }],
@@ -81,25 +80,21 @@ export default function SplashScreen({ onFinish }) {
         <Animated.View
           style={[styles.glow, { opacity: glow }]}
         />
-        <Text style={styles.logo}>AZ</Text>
+        <Text style={styles.logoText}>AZ</Text>
       </Animated.View>
 
-      <Animated.Text
-        style={[styles.title, { opacity }]}
-      >
+      <Animated.Text style={[styles.title, { opacity }]}>
         Aze AI
       </Animated.Text>
 
-      <Animated.Text
-        style={[styles.subtitle, { opacity }]}
-      >
+      <Animated.Text style={[styles.subtitle, { opacity }]}>
         Sənin ağıllı köməkçin
       </Animated.Text>
 
       <View style={styles.track}>
         <Animated.View
           style={[
-            styles.progress,
+            styles.bar,
             {
               width: progress.interpolate({
                 inputRange: [0, 1],
@@ -125,7 +120,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     padding: 24,
   },
-  logoCircle: {
+  logo: {
     width: 124,
     height: 124,
     borderRadius: 62,
@@ -144,7 +139,7 @@ const styles = StyleSheet.create({
     borderRadius: 54,
     backgroundColor: '#0EA5E9',
   },
-  logo: {
+  logoText: {
     color: '#FFFFFF',
     fontSize: 39,
     fontWeight: '900',
@@ -154,7 +149,6 @@ const styles = StyleSheet.create({
     color: '#FFFFFF',
     fontSize: 38,
     fontWeight: '800',
-    letterSpacing: 1,
   },
   subtitle: {
     color: '#94A3B8',
@@ -169,10 +163,9 @@ const styles = StyleSheet.create({
     overflow: 'hidden',
     marginTop: 44,
   },
-  progress: {
+  bar: {
     height: 4,
     backgroundColor: '#38BDF8',
-    borderRadius: 4,
   },
   footer: {
     position: 'absolute',
@@ -183,4 +176,3 @@ const styles = StyleSheet.create({
     textAlign: 'center',
   },
 });
-            
