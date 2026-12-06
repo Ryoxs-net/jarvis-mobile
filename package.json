@@ -3,6 +3,10 @@
   "version": "1.0.0",
   "main": "node_modules/expo/AppEntry.js",
   "dependencies": {
+    "@expo/vector-icons": "^14.0.0",
+    "@fugood/react-native-audio-pcm-stream": "1.1.4",
+    "buffer": "^6.0.3",
+    "whisper.rn": "0.6.0",
     "expo": "~52.0.0",
     "expo-asset": "~11.0.5",
     "expo-file-system": "~18.0.0",
