@@ -2,7 +2,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   View, Text, TextInput, TouchableOpacity, FlatList, StyleSheet,
   KeyboardAvoidingView, Platform, ActivityIndicator, Image, ImageBackground,
-  Animated, Easing, Dimensions,
+  Animated, Easing, Dimensions, PermissionsAndroid, Alert,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import * as FileSystem from 'expo-file-system';
@@ -10,20 +10,29 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as Speech from 'expo-speech';
 import { initLlama } from 'llama.rn';
+import { initWhisper } from 'whisper.rn';
+import LiveAudioStream from '@fugood/react-native-audio-pcm-stream';
+import { Buffer } from 'buffer';
+import { Ionicons } from '@expo/vector-icons';
 import { C, s } from './styles';
 import Markdown from './Markdown';
 
 const BASE = 'https://huggingface.co/ggml-org/Qwen2.5-VL-3B-Instruct-GGUF/resolve/main/';
 const MODEL_URL = BASE + 'Qwen2.5-VL-3B-Instruct-Q4_K_M.gguf';
 const MMPROJ_URL = BASE + 'mmproj-Qwen2.5-VL-3B-Instruct-Q8_0.gguf';
+const WHISPER_URL = 'https://huggingface.co/ggerganov/whisper.cpp/resolve/main/ggml-small-q5_1.bin';
 const DIR = FileSystem.documentDirectory;
 const MODEL_PATH = DIR + 'qwenvl3b.gguf';
 const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
+const WHISPER_PATH = DIR + 'whisper-small.bin';
 const SIZES = [224, 336, 448];
 const SIZE_NAMES = { 224: 'hızlı', 336: 'orta', 448: 'detaylı' };
 
 const SYSTEM_PROMPT =
   'Sen Jarvis adlısın, kullanıcının samimi, neşeli ve sıcak bir arkadaşısın. Kullanıcıya "sen" diye hitap et, resmi konuşma, doğal ve kısa cümleler kur, arada hafif espri yapabilirsin, ara sıra bir emoji kullan. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Önce soruya net cevap ver, sonra gerekirse kısaca sohbet et. Emin olmadığın şeyleri uydurma, bilmiyorsan dürüstçe "bilmiyorum" de. Hesaplamaları adım adım yap.';
+
+const HB = { paddingHorizontal: 9, paddingVertical: 4 };
+const iconColor = (st, fb) => StyleSheet.flatten(st)?.color || fb;
 
 // Sesli okuma için metni temizler (markdown, emoji, kod blokları)
 function cleanForSpeech(t) {
@@ -44,6 +53,16 @@ function stopSpeech() {
   try {
     Speech.stop();
   } catch (e) {}
+}
+
+async function askMic() {
+  if (Platform.OS !== 'android') return true;
+  try {
+    const r = await PermissionsAndroid.request(PermissionsAndroid.PERMISSIONS.RECORD_AUDIO);
+    return r === PermissionsAndroid.RESULTS.GRANTED;
+  } catch (e) {
+    return false;
+  }
 }
 
 function Splash({ onDone }) {
@@ -120,9 +139,34 @@ function Main() {
   const [bgUri, setBgUri] = useState(null);
   const [photoSize, setPhotoSize] = useState(336);
   const [speak, setSpeak] = useState(false);
+  const [micReady, setMicReady] = useState(false);
+  const [listening, setListening] = useState(false);
+  const [transcribing, setTranscribing] = useState(false);
   const ctxRef = useRef(null);
+  const whisperRef = useRef(null);
   const listRef = useRef(null);
   const startedRef = useRef(false);
+  const listeningRef = useRef(false);
+  const chunksRef = useRef([]);
+
+  useEffect(() => {
+    // Mikrofon akışını bir kere hazırla
+    try {
+      LiveAudioStream.init({
+        sampleRate: 16000,
+        channels: 1,
+        bitsPerSample: 16,
+        audioSource: 6,
+        bufferSize: 16 * 1024,
+      });
+      LiveAudioStream.on('data', (data) => {
+        if (!listeningRef.current) return;
+        try {
+          chunksRef.current.push(new Uint8Array(Buffer.from(data, 'base64')));
+        } catch (e) {}
+      });
+    } catch (e) {}
+  }, []);
 
   useEffect(() => {
     (async () => {
@@ -139,7 +183,8 @@ function Main() {
       } catch (e) {}
       const a = await FileSystem.getInfoAsync(MODEL_PATH);
       const b = await FileSystem.getInfoAsync(MMPROJ_PATH);
-      if (a.exists && b.exists) loadModel();
+      const w = await FileSystem.getInfoAsync(WHISPER_PATH);
+      if (a.exists && b.exists && w.exists) loadModel();
       else setStage('needModel');
     })();
   }, []);
@@ -195,8 +240,9 @@ function Main() {
   async function downloadModel() {
     try {
       setStage('downloading');
-      await downloadFile(MODEL_URL, MODEL_PATH, 0, 0.7);
-      await downloadFile(MMPROJ_URL, MMPROJ_PATH, 0.7, 1);
+      await downloadFile(MODEL_URL, MODEL_PATH, 0, 0.6);
+      await downloadFile(MMPROJ_URL, MMPROJ_PATH, 0.6, 0.8);
+      await downloadFile(WHISPER_URL, WHISPER_PATH, 0.8, 1);
       loadModel();
     } catch (e) {
       setErrorText('İndirme başarısız: ' + e.message + '\nİnterneti kontrol edip tekrar dene.');
@@ -235,6 +281,15 @@ function Main() {
         });
       } catch (e) {}
 
+      // Ses tanıma (Whisper). Yüklenemezse uygulama mikrofonsuz çalışmaya devam eder
+      try {
+        const w = await initWhisper({ filePath: WHISPER_PATH.replace('file://', '') });
+        whisperRef.current = w;
+        setMicReady(true);
+      } catch (e) {
+        setMicReady(false);
+      }
+
       ctxRef.current = ctx;
       setStage('ready');
     } catch (e) {
@@ -253,8 +308,70 @@ function Main() {
     setPendingImage({ uri: a.uri, width: a.width, height: a.height });
   }
 
-  async function send() {
-    const text = input.trim();
+  async function startListening() {
+    if (busy || listening || transcribing || !whisperRef.current) return;
+    stopSpeech();
+    const ok = await askMic();
+    if (!ok) {
+      Alert.alert('Mikrofon izni lazım', 'Telefon ayarlarından Jarvis için mikrofon iznini aç.');
+      return;
+    }
+    try {
+      chunksRef.current = [];
+      listeningRef.current = true;
+      LiveAudioStream.start();
+      setListening(true);
+    } catch (e) {
+      listeningRef.current = false;
+      Alert.alert('Mikrofon açılamadı', String(e.message || e));
+    }
+  }
+
+  async function stopListening() {
+    if (!listeningRef.current) return;
+    setListening(false);
+    setTranscribing(true);
+    try {
+      await LiveAudioStream.stop();
+    } catch (e) {}
+    listeningRef.current = false;
+
+    const chunks = chunksRef.current;
+    chunksRef.current = [];
+    let total = 0;
+    for (const c of chunks) total += c.length;
+
+    // 16 kHz, 16 bit = saniyede 32000 bayt. 0.6 saniyeden kısaysa boşuna çözmeyelim
+    if (total < 32000 * 0.6) {
+      setTranscribing(false);
+      Alert.alert('Çok kısa', 'Biraz daha uzun konuş 😄');
+      return;
+    }
+
+    let text = '';
+    try {
+      const all = new Uint8Array(total);
+      let off = 0;
+      for (const c of chunks) {
+        all.set(c, off);
+        off += c.length;
+      }
+      const b64 = Buffer.from(all).toString('base64');
+      const { promise } = whisperRef.current.transcribeData(b64, { language: 'tr' });
+      const { result } = await promise;
+      text = (result || '').trim();
+    } catch (e) {
+      setTranscribing(false);
+      Alert.alert('Ses çözülemedi', String(e.message || e));
+      return;
+    }
+    setTranscribing(false);
+    if (text) send(text, true);
+    else Alert.alert('Anlayamadım', 'Tekrar dener misin?');
+  }
+
+  async function send(textOverride, forceSpeak) {
+    const text = (typeof textOverride === 'string' ? textOverride : input).trim();
     if ((!text && !pendingImage) || busy || !ctxRef.current) return;
     setBusy(true);
     startedRef.current = false;
@@ -349,7 +466,8 @@ function Main() {
     update(acc, stats);
     setBusy(false);
 
-    if (speak && acc) {
+    // Sesli konuştuysan Jarvis da sesli cevap verir, yazdıysan sadece 🔊 açıksa konuşur
+    if ((speak || forceSpeak === true) && acc) {
       try {
         Speech.speak(cleanForSpeech(acc), { language: 'tr-TR' });
       } catch (e) {}
@@ -381,7 +499,7 @@ function Main() {
         {stage === 'needModel' && (
           <>
             <Text style={s.info}>
-              İlk kurulum için yapay zekâ modelini (yaklaşık 2.8 GB) indirmen lazım. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
+              Eksik dosyalar indirilecek (yapay zekâ modeli yaklaşık 2.8 GB, ses tanıma modeli yaklaşık 180 MB). Önceden indirdiklerin tekrar inmez. Wi-Fi'a bağlan. Bundan sonra internet gerekmez.
             </Text>
             <TouchableOpacity style={s.btn} onPress={downloadModel}>
               <Text style={s.btnText}>Modeli indir</Text>
@@ -417,6 +535,9 @@ function Main() {
   const Wrap = bgUri ? ImageBackground : View;
   const wrapProps = bgUri ? { source: { uri: bgUri }, resizeMode: 'cover' } : {};
   const canSend = input.trim().length > 0 || !!pendingImage;
+  const hc = iconColor(s.newChat, C.accent);
+  const pc = iconColor(s.photoText, C.accent);
+  const sendColor = iconColor(busy ? s.stopText : s.sendText, '#fff');
 
   return (
     <Wrap style={{ flex: 1, backgroundColor: C.bg }} {...wrapProps}>
@@ -425,20 +546,20 @@ function Main() {
         <StatusBar style="light" />
         <View style={s.headerRow}>
           <Text style={s.header}>Jarvis</Text>
-          <View style={s.headerBtns}>
-            <TouchableOpacity onPress={toggleSpeak}>
-              <Text style={s.newChat}>{speak ? '🔊' : '🔇'}</Text>
+          <View style={[s.headerBtns, { alignItems: 'center' }]}>
+            <TouchableOpacity style={HB} onPress={toggleSpeak}>
+              <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={hc} />
             </TouchableOpacity>
             {bgUri ? (
-              <TouchableOpacity onPress={() => clearBackground()}>
-                <Text style={s.newChat}>Varsayılan</Text>
+              <TouchableOpacity style={HB} onPress={() => clearBackground()}>
+                <Ionicons name="refresh" size={22} color={hc} />
               </TouchableOpacity>
             ) : null}
-            <TouchableOpacity onPress={pickBackground}>
-              <Text style={s.newChat}>Arka plan</Text>
+            <TouchableOpacity style={HB} onPress={pickBackground}>
+              <Ionicons name="color-palette-outline" size={22} color={hc} />
             </TouchableOpacity>
-            <TouchableOpacity onPress={newChat}>
-              <Text style={s.newChat}>Yeni sohbet</Text>
+            <TouchableOpacity style={HB} onPress={newChat}>
+              <Ionicons name="create-outline" size={22} color={hc} />
             </TouchableOpacity>
           </View>
         </View>
@@ -450,7 +571,8 @@ function Main() {
           onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: !busy })}
           ListEmptyComponent={
             <Text style={s.empty}>
-              Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}. İnternet kapalıyken de çalışırım.
+              Bir şey sor{vision ? ' ya da fotoğraf gönder' : ''}
+              {micReady ? ', istersen mikrofonla konuş' : ''}. İnternet kapalıyken de çalışırım.
             </Text>
           }
           renderItem={({ item, index }) => {
@@ -472,48 +594,4 @@ function Main() {
           {pendingImage ? (
             <View style={s.previewWrap}>
               <View>
-                <Image source={{ uri: pendingImage.uri }} style={s.thumb} />
-                <TouchableOpacity style={s.thumbX} onPress={() => setPendingImage(null)}>
-                  <Text style={s.thumbXText}>✕</Text>
-                </TouchableOpacity>
-              </View>
-            </View>
-          ) : null}
-          {vision ? (
-            <TouchableOpacity style={s.chip} onPress={cycleSize}>
-              <Text style={s.chipText}>
-                📷 Foto boyutu: {photoSize} ({SIZE_NAMES[photoSize]})
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-          <View style={s.inputRow}>
-            <View style={[s.pill, focused && s.pillFocus]}>
-              {vision ? (
-                <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
-                  <Text style={s.photoText}>📷</Text>
-                </TouchableOpacity>
-              ) : null}
-              <TextInput
-                style={s.input}
-                value={input}
-                onChangeText={setInput}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                placeholder="Jarvis'e yaz…"
-                placeholderTextColor="#6F8798"
-                multiline
-              />
-            </View>
-            <TouchableOpacity
-              style={[s.send, !busy && !canSend && s.sendOff]}
-              onPress={busy ? stop : send}
-            >
-              <Text style={busy ? s.stopText : s.sendText}>{busy ? '■' : '↑'}</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
-      </KeyboardAvoidingView>
-    </Wrap>
-  );
-                        }
-    
+              
