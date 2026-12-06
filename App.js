@@ -205,6 +205,15 @@ function cleanForSpeech(t) {
         ok = false;
       }
       setVision(!!ok);
+      try {
+  await ctx.completion({
+    messages: [
+      { role: 'system', content: SYSTEM_PROMPT },
+      { role: 'user', content: 'Merhaba' },
+    ],
+    n_predict: 1,
+  });
+} catch (e) {}
       ctxRef.current = ctx;
       setStage('ready');
     } catch (e) {
