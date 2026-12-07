@@ -1,22 +1,11 @@
-
 {
-  "name": "aze-ai",
+  "name": "aze-ai-ui-starter",
   "version": "1.0.0",
   "private": true,
-  "main": "node_modules/expo/AppEntry.js",
-  "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "prebuild": "expo prebuild"
-  },
+  "description": "Aze AI React Native UI starter",
   "dependencies": {
-    "expo": "~54.0.0",
-    "expo-status-bar": "~3.0.0",
-    "react": "19.1.0",
-    "react-native": "0.81.5"
-  },
-  "devDependencies": {},
-  "engines": {
-    "node": ">=20"
+    "@react-native-async-storage/async-storage": "install-with-expo",
+    "expo-speech": "install-with-expo",
+    "expo-speech-recognition": "install-compatible-version"
   }
 }
