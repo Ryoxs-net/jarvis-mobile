@@ -48,7 +48,7 @@ export default function Splash({ onDone }) {
         }}
       />
       <Animated.View style={[s.ring, { opacity: textOpacity, transform: [{ scale: ringScale }] }]} />
-      <Animated.Text style={[s.splashText, { opacity: textOpacity }]}>JARVIS</Animated.Text>
+      <Animated.Text style={[s.splashText, { opacity: textOpacity }]}>AZE AI</Animated.Text>
     </Animated.View>
   );
 }
