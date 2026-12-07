@@ -1,59 +1,32 @@
 import React from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { INTRO_MESSAGE } from './personality';
+import { View, Text, TouchableOpacity } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
+import { C, s } from './styles';
 
-// İstifadə: <GenderScreen onSelect={(gender) => ...} />
-// gender = 'male' | 'female'
-export default function GenderScreen({ onSelect }) {
+const tile = {
+  flex: 1,
+  alignItems: 'center',
+  paddingVertical: 24,
+  borderRadius: 16,
+  borderWidth: 1,
+  borderColor: C.accent,
+};
+
+export default function GenderScreen({ onPick }) {
   return (
-    <View style={styles.container}>
-      <Text style={styles.title}>🤖 Aze AI</Text>
-      <Text style={styles.subtitle}>Öz xarakterini seç</Text>
-
-      <View style={styles.row}>
-        <TouchableOpacity
-          style={[styles.card, styles.male]}
-          onPress={() => onSelect('male')}
-        >
-          <Text style={styles.cardTitle}>Oğlan</Text>
-          <Text style={styles.cardSub}>Zarafatcıl üslub</Text>
+    <View style={s.center}>
+      <Text style={s.title}>Aze AI</Text>
+      <Text style={s.info}>Özünü necə təqdim edirsən? Bu, danışıq tərzimi dəyişəcək.</Text>
+      <View style={{ flexDirection: 'row', width: '100%', gap: 12, marginTop: 8 }}>
+        <TouchableOpacity style={tile} onPress={() => onPick('oglan')}>
+          <Ionicons name="man-outline" size={34} color={C.accent} />
+          <Text style={{ color: '#fff', marginTop: 8, fontSize: 16 }}>Oğlan</Text>
         </TouchableOpacity>
-
-        <TouchableOpacity
-          style={[styles.card, styles.female]}
-          onPress={() => onSelect('female')}
-        >
-          <Text style={styles.cardTitle}>Qız</Text>
-          <Text style={styles.cardSub}>Zarafatcıl üslub</Text>
+        <TouchableOpacity style={tile} onPress={() => onPick('qiz')}>
+          <Ionicons name="woman-outline" size={34} color={C.accent} />
+          <Text style={{ color: '#fff', marginTop: 8, fontSize: 16 }}>Qız</Text>
         </TouchableOpacity>
       </View>
-
-      <Text style={styles.footer}>{INTRO_MESSAGE}</Text>
     </View>
   );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#000',
-    alignItems: 'center',
-    justifyContent: 'center',
-    padding: 20,
-  },
-  title: { color: '#fff', fontSize: 32, fontWeight: 'bold', marginBottom: 8 },
-  subtitle: { color: '#ccc', fontSize: 18, marginBottom: 28 },
-  row: { flexDirection: 'row', gap: 14 },
-  card: {
-    flex: 1,
-    borderRadius: 16,
-    paddingVertical: 28,
-    alignItems: 'center',
-  },
-  male: { backgroundColor: '#17324d' },
-  female: { backgroundColor: '#4a2547' },
-  cardTitle: { color: '#fff', fontSize: 22, fontWeight: 'bold' },
-  cardSub: { color: '#9fd', fontSize: 14, marginTop: 6 },
-  footer: { color: '#888', fontSize: 14, marginTop: 36, textAlign: 'center' },
-});
-         
+  }
