@@ -266,7 +266,7 @@ export default function App() {
       const res = await aiRef.current.ctx.completion(
         {
           messages: [
-         { role: 'system', content: buildSystemPrompt(profile) + (facts.length ? ' Dəqiq məlumat: ' + facts.join(' ') : '') + (img ? TEST_HINT : '') },
+         { role: 'system', content: buildSystemPrompt(profile) + (findFacts(userText).length ? ' Dəqiq məlumat: ' + findFacts(userText).join(' ') : '') + (img ? ' Şəkildə test sualları ola bilər. Hər sualı oxu və cavabı qısa yaz, məsələn "1) B". Oxuya bilmədiyin və ya əmin olmadığın sualı "əmin deyiləm" yaz, təxmin etmə.' : '') },
             ...history,
             { role: 'user', content },
           ],
