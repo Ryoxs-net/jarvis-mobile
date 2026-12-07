@@ -11,10 +11,9 @@ export const MODEL_PATH = DIR + 'qwenvl3b.gguf';
 export const MMPROJ_PATH = DIR + 'qwenvl3b-mmproj.gguf';
 export const WHISPER_PATH = DIR + 'whisper-small.bin';
 export const SIZES = [224, 336, 448];
-export const SIZE_NAMES = { 224: 'hızlı', 336: 'orta', 448: 'detaylı' };
+export const SIZE_NAMES = { 224: 'sürətli', 336: 'orta', 448: 'ətraflı' };
 
-export const SYSTEM_PROMPT =
-  'Sen Jarvis adlısın, kullanıcının samimi, neşeli ve sıcak bir arkadaşısın. Kullanıcıya "sen" diye hitap et, resmi konuşma, doğal ve kısa cümleler kur, arada hafif espri yapabilirsin, ara sıra bir emoji kullan. Kullanıcı hangi dilde yazarsa o dilde cevap ver. Önce soruya net cevap ver, sonra gerekirse kısaca sohbet et. Emin olmadığın şeyleri uydurma, bilmiyorsan dürüstçe "bilmiyorum" de. Hesaplamaları adım adım yap.';
+export const SYSTEM_PROMPT = 'Sən Aze AI adlı köməkçisən. Azərbaycan dilində danış.';
 
 export const HB = { paddingHorizontal: 9, paddingVertical: 4 };
 export const iconColor = (st, fb) => StyleSheet.flatten(st)?.color || fb;
@@ -49,3 +48,20 @@ export async function askMic() {
     return false;
   }
 }
+
+let ttsLang = null;
+// Azərbaycan səsi telefonda varsa onu işlədir, yoxdursa türk səsi ilə oxuyur
+export async function speakText(text) {
+  try {
+    if (!ttsLang) {
+      ttsLang = 'tr-TR';
+      try {
+        const voices = await Speech.getAvailableVoicesAsync();
+        const v = voices.find((x) => String(x.language).toLowerCase().startsWith('az'));
+        if (v) ttsLang = v.language;
+      } catch (e) {}
+    }
+    Speech.speak(cleanForSpeech(text), { language: ttsLang });
+  } catch (e) {}
+  }
+    
