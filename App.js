@@ -1,594 +1,300 @@
-
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
-  SafeAreaView,
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  FlatList,
-  KeyboardAvoidingView,
-  Platform,
-  StatusBar,
-  StyleSheet,
-  ActivityIndicator,
-  Alert,
+  SafeAreaView, View, Text, TextInput, TouchableOpacity, FlatList,
+  KeyboardAvoidingView, Platform, StatusBar, ActivityIndicator, Image, StyleSheet,
 } from 'react-native';
+import * as Speech from 'expo-speech';
+import * as ImagePicker from 'expo-image-picker';
+import * as ImageManipulator from 'expo-image-manipulator';
+import { downloadAll, loadAll } from './model';
+import { quickReply } from './quick';
+import { loadProfile, saveProfile, funnyReply, buildSystemPrompt, pickGreeting } from './persona';
+import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 
-// SERVERIN HTTPS UNVANINI BURAYA YAZ
-const AI_SERVER_URL = 'https://SENIN-SERVER-UNVANIN';
-
-const COLORS = {
-  bg: '#0D1B26',
-  panel: '#182D3B',
-  bubble: '#1B3342',
-  gold: '#F4BF4F',
-  white: '#F4F6FA',
-  muted: '#93A7B5',
-  border: '#DDAF43',
-};
-
-const MODES = {
-  normal: 'normal',
-  zarafatcıl: 'zarafatcıl',
-  ciddi: 'ciddi',
-};
+const BG = '#0D1B26', PANEL = '#182D3B', GOLD = '#F4BF4F', WHITE = '#F4F6FA', MUTED = '#93A7B5';
 
 export default function App() {
+  const [ready, setReady] = useState(false);
+  const [status, setStatus] = useState('Başlayır...');
+  const [progress, setProgress] = useState(0);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [mode, setMode] = useState(MODES.normal);
-  const [modeVisible, setModeVisible] = useState(false);
-  const [loading, setLoading] = useState(false);
-
+  const [busy, setBusy] = useState(false);
+  const [profile, setProfile] = useState({ gender: null, mode: 'funny' });
+  const [sizeIdx, setSizeIdx] = useState(1);
+  const [photo, setPhoto] = useState(null);
+  const [speak, setSpeak] = useState(true);
+  const aiRef = useRef(null);
   const listRef = useRef(null);
 
   useEffect(() => {
+    (async () => {
+      try {
+        const p = await loadProfile();
+        setProfile(p);
+        setStatus('Model yüklənir (ilk dəfə uzun çəkə bilər)...');
+        await downloadAll((x) => setProgress(x));
+        setStatus('Model işə düşür...');
+        aiRef.current = await loadAll();
+        setMessages([{ id: 'greet', role: 'assistant', text: pickGreeting() }]);
+        setReady(true);
+      } catch (e) {
+        setStatus('Xəta: ' + e.message);
+      }
+    })();
+  }, []);
+
+  useEffect(() => {
     listRef.current?.scrollToEnd({ animated: true });
-  }, [messages, loading]);
+  }, [messages]);
 
-  async function sendMessage() {
-    const question = input.trim();
+  function say(t) {
+    if (!speak) return;
+    try {
+      stopSpeech();
+      Speech.speak(cleanForSpeech(t), { language: 'tr-TR', rate: 0.95 });
+    } catch (e) {}
+  }
 
-    if (!question || loading) return;
-
-    if (
-      AI_SERVER_URL.includes('SENIN-SERVER-UNVANIN')
-    ) {
-      Alert.alert(
-        'Server qoşulmayıb',
-        'Əvvəlcə AI_SERVER_URL hissəsinə AI serverinin HTTPS ünvanını yaz.'
+  async function shrink(uri) {
+    try {
+      const r = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width: SIZES[sizeIdx] } }],
+        { compress: 0.8, format: ImageManipulator.SaveFormat.JPEG }
       );
-      return;
+      return r.uri;
+    } catch (e) {
+      return uri;
+    }
+  }
+
+  async function pickPhoto() {
+    try {
+      const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
+      if (!r.canceled) setPhoto(r.assets[0].uri);
+    } catch (e) {}
+  }
+
+  async function send() {
+    const text = input.trim();
+    if ((!text && !photo) || busy || !ready) return;
+    const img = photo;
+    const stamp = Date.now();
+    const aiId = stamp + 'a';
+    const userText = text || 'Bu şəkli izah et.';
+    const history = messages
+      .filter((m) => !m.image && m.id !== 'greet')
+      .slice(-6)
+      .map((m) => ({ role: m.role, content: m.text }));
+
+    setInput('');
+    setPhoto(null);
+    setMessages((m) => [...m, { id: stamp + 'u', role: 'user', text: userText, image: img }]);
+
+    const show = (t) =>
+      setMessages((m) => {
+        const has = m.some((x) => x.id === aiId);
+        return has
+          ? m.map((x) => (x.id === aiId ? { ...x, text: t } : x))
+          : [...m, { id: aiId, role: 'assistant', text: t }];
+      });
+
+    // 1) Modelsiz cavablar: salam, saat, tarix, hesablama, öyrədilən zarafatlar
+    if (!img) {
+      let fast = quickReply(text);
+      if (!fast) fast = await funnyReply(text);
+      if (fast) {
+        show(fast);
+        say(fast);
+        return;
+      }
     }
 
-    const userMessage = {
-      id: `${Date.now()}-user`,
-      role: 'user',
-      text: question,
-    };
-
-    const updatedMessages = [...messages, userMessage];
-
-    setMessages(updatedMessages);
-    setInput('');
-    setLoading(true);
-
+    // 2) Model
+    if (img && !aiRef.current.vision) {
+      show('Şəkil modulu yüklənməyib, şəkli oxuya bilmirəm.');
+      return;
+    }
+    setBusy(true);
+    show('...');
     try {
-      const response = await fetch(
-        `${AI_SERVER_URL}/chat`,
+      let content = userText;
+      if (img) {
+        const small = await shrink(img);
+        content = [
+          { type: 'text', text: userText },
+          { type: 'image_url', image_url: { url: small } },
+        ];
+      }
+      let acc = '';
+      const res = await aiRef.current.ctx.completion(
         {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-          },
-          body: JSON.stringify({
-            mode,
-            messages: updatedMessages
-              .slice(-12)
-              .map(message => ({
-                role: message.role,
-                content: message.text,
-              })),
-          }),
+          messages: [
+            { role: 'system', content: buildSystemPrompt(profile) },
+            ...history,
+            { role: 'user', content },
+          ],
+          n_predict: 300,
+          temperature: 0.3,
+          top_p: 0.9,
+          stop: ['<|im_end|>'],
+        },
+        (d) => {
+          acc += d.token || '';
+          show(acc);
         }
       );
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(
-          data.error || 'AI serverində xəta baş verdi.'
-        );
-      }
-
-      if (!data.answer) {
-        throw new Error('AI boş cavab göndərdi.');
-      }
-
-      setMessages(previous => [
-        ...previous,
-        {
-          id: `${Date.now()}-ai`,
-          role: 'assistant',
-          text: data.answer,
-        },
-      ]);
-    } catch (error) {
-      setMessages(previous => [
-        ...previous,
-        {
-          id: `${Date.now()}-error`,
-          role: 'assistant',
-          text:
-            'AI ilə əlaqə qurulmadı. İnterneti və server ünvanını yoxla.\n\n' +
-            error.message,
-        },
-      ]);
+      const finalText = String(res?.text || acc).trim() || 'Cavab ala bilmədim.';
+      show(finalText);
+      say(finalText);
+    } catch (e) {
+      show('Xəta: ' + e.message);
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   }
 
   function newChat() {
-    if (loading) return;
-
-    setMessages([]);
-    setInput('');
+    if (busy) return;
+    setMessages([{ id: 'greet', role: 'assistant', text: pickGreeting() }]);
   }
 
-  function renderMessage({ item }) {
-    const isUser = item.role === 'user';
+  async function toggleMode() {
+    const next = { ...profile, mode: profile.mode === 'funny' ? 'serious' : 'funny' };
+    setProfile(next);
+    await saveProfile(next);
+  }
 
+  if (!ready) {
     return (
-      <View
-        style={[
-          styles.messageRow,
-          isUser ? styles.userRow : styles.aiRow,
-        ]}
-      >
-        <View
-          style={[
-            styles.bubble,
-            isUser ? styles.userBubble : styles.aiBubble,
-          ]}
-        >
-          <Text style={styles.messageText}>
-            {item.text}
-          </Text>
-
-          <Text style={styles.messageMeta}>
-            {isUser ? 'Sən' : 'Aze AI'}
-          </Text>
+      <SafeAreaView style={s.safe}>
+        <StatusBar backgroundColor={BG} barStyle="light-content" />
+        <View style={s.center}>
+          <Text style={s.title}>Aze AI</Text>
+          <ActivityIndicator color={GOLD} style={{ marginVertical: 18 }} />
+          <Text style={s.muted}>{status}</Text>
+          {progress > 0 && progress < 1 && (
+            <Text style={s.muted}>{Math.round(progress * 100)}%</Text>
+          )}
         </View>
-      </View>
+      </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.safe}>
-      <StatusBar
-        backgroundColor={COLORS.bg}
-        barStyle="light-content"
-      />
-
+    <SafeAreaView style={s.safe}>
+      <StatusBar backgroundColor={BG} barStyle="light-content" />
       <KeyboardAvoidingView
-        style={styles.container}
-        behavior={
-          Platform.OS === 'ios' ? 'padding' : undefined
-        }
+        style={{ flex: 1 }}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
       >
-        {/* BAŞLIQ */}
-        <View style={styles.header}>
-          <TouchableOpacity
-            onPress={newChat}
-            style={styles.brand}
-          >
-            <Text style={styles.brandTitle}>Aze AI</Text>
-            <Text style={styles.brandSubtitle}>
-              Süni intellekt köməkçin
-            </Text>
+        <View style={s.header}>
+          <Text style={[s.title, { flex: 1 }]}>Aze AI</Text>
+          <TouchableOpacity style={s.hBtn} onPress={toggleMode}>
+            <Text style={s.hIcon}>{profile.mode === 'funny' ? '😎' : '🎯'}</Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={() => setModeVisible(!modeVisible)}
-          >
-            <Text style={styles.headerIcon}>☻</Text>
+          <TouchableOpacity style={s.hBtn} onPress={() => setSpeak((v) => !v)}>
+            <Text style={s.hIcon}>{speak ? '🔊' : '🔇'}</Text>
           </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={() => setModeVisible(!modeVisible)}
-          >
-            <Text style={styles.headerIcon}>⚙</Text>
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.headerButton}
-            onPress={newChat}
-          >
-            <Text style={styles.headerIcon}>＋</Text>
+          <TouchableOpacity style={s.hBtn} onPress={newChat}>
+            <Text style={s.hIcon}>＋</Text>
           </TouchableOpacity>
         </View>
 
-        {/* ŞƏXSİYYƏT REJİMLƏRİ */}
-        {modeVisible && (
-          <View style={styles.modePanel}>
-            {[
-              ['normal', '😊 Normal'],
-              ['zarafatcıl', '😎 Zarafatcıl'],
-              ['ciddi', '🎯 Ciddi'],
-            ].map(([value, label]) => (
-              <TouchableOpacity
-                key={value}
-                style={[
-                  styles.modeButton,
-                  mode === value && styles.selectedMode,
-                ]}
-                onPress={() => {
-                  setMode(value);
-                  setModeVisible(false);
-                }}
-              >
-                <Text style={styles.modeText}>
-                  {label}
-                </Text>
-              </TouchableOpacity>
-            ))}
-          </View>
-        )}
+        <FlatList
+          ref={listRef}
+          data={messages}
+          keyExtractor={(i) => i.id}
+          contentContainerStyle={{ padding: 14 }}
+          renderItem={({ item }) => {
+            const user = item.role === 'user';
+            return (
+              <View style={[s.row, user ? s.rowUser : s.rowAi]}>
+                <View style={[s.bubble, user ? s.bUser : s.bAi]}>
+                  {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
+                  <Text style={[s.msg, user && { color: BG }]}>{item.text}</Text>
+                </View>
+              </View>
+            );
+          }}
+        />
 
-        {/* ƏSAS SÖHBƏT */}
-        {messages.length === 0 ? (
-          <View style={styles.welcome}>
-            <View style={styles.logo}>
-              <Text style={styles.logoText}>A</Text>
-            </View>
-
-            <Text style={styles.welcomeTitle}>
-              Aze AI
-            </Text>
-
-            <Text style={styles.welcomeDescription}>
-              Salam! Mənə istədiyin sualı ver.
-            </Text>
-
-            <TouchableOpacity
-              style={styles.suggestion}
-              onPress={() =>
-                setInput('Özünü təqdim et')
-              }
-            >
-              <Text style={styles.suggestionText}>
-                Özünü təqdim et
-              </Text>
-              <Text style={styles.gold}>↗</Text>
-            </TouchableOpacity>
-
-            <TouchableOpacity
-              style={styles.suggestion}
-              onPress={() =>
-                setInput('Mənə maraqlı bir şey öyrət')
-              }
-            >
-              <Text style={styles.suggestionText}>
-                Mənə maraqlı bir şey öyrət
-              </Text>
-              <Text style={styles.gold}>↗</Text>
+        {photo && (
+          <View style={s.preview}>
+            <Image source={{ uri: photo }} style={s.thumb} />
+            <TouchableOpacity onPress={() => setPhoto(null)}>
+              <Text style={s.muted}>✕ Şəkli sil</Text>
             </TouchableOpacity>
           </View>
-        ) : (
-          <FlatList
-            ref={listRef}
-            data={messages}
-            renderItem={renderMessage}
-            keyExtractor={item => item.id}
-            contentContainerStyle={styles.messages}
-            keyboardShouldPersistTaps="handled"
-          />
         )}
 
-        {loading && (
-          <View style={styles.loading}>
-            <ActivityIndicator
-              color={COLORS.gold}
-              size="small"
-            />
-            <Text style={styles.loadingText}>
-              Aze AI düşünür...
+        <View style={s.composerArea}>
+          <TouchableOpacity onPress={() => setSizeIdx((sizeIdx + 1) % SIZES.length)}>
+            <Text style={s.size}>
+              Foto ölçüsü: {SIZES[sizeIdx]} ({SIZE_NAMES[SIZES[sizeIdx]]})
             </Text>
-          </View>
-        )}
-
-        {/* MESAJ YAZMA SAHƏSİ */}
-        <View style={styles.composerArea}>
-          <View style={styles.composer}>
+          </TouchableOpacity>
+          <View style={s.composer}>
+            <TouchableOpacity style={s.iconBtn} onPress={pickPhoto}>
+              <Text style={s.hIcon}>🖼</Text>
+            </TouchableOpacity>
             <TextInput
               value={input}
               onChangeText={setInput}
               placeholder="Aze AI-yə yaz..."
-              placeholderTextColor={COLORS.muted}
-              style={styles.input}
+              placeholderTextColor={MUTED}
+              style={s.input}
               multiline
-              maxLength={8000}
-              editable={!loading}
+              editable={!busy}
             />
-
             <TouchableOpacity
-              style={[
-                styles.sendButton,
-                (!input.trim() || loading) &&
-                  styles.disabledButton,
-              ]}
-              onPress={sendMessage}
-              disabled={!input.trim() || loading}
+              style={[s.send, (busy || (!input.trim() && !photo)) && { opacity: 0.4 }]}
+              onPress={send}
+              disabled={busy || (!input.trim() && !photo)}
             >
-              <Text style={styles.sendIcon}>↑</Text>
+              <Text style={s.sendIcon}>↑</Text>
             </TouchableOpacity>
           </View>
-
-          <Text style={styles.footer}>
-            Aze AI • AI rejimi
-          </Text>
         </View>
       </KeyboardAvoidingView>
     </SafeAreaView>
   );
 }
 
-const styles = StyleSheet.create({
-  safe: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-
-  container: {
-    flex: 1,
-    backgroundColor: COLORS.bg,
-  },
-
+const s = StyleSheet.create({
+  safe: { flex: 1, backgroundColor: BG },
+  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
+  title: { color: GOLD, fontSize: 26, fontWeight: '900' },
+  muted: { color: MUTED, fontSize: 13, textAlign: 'center', marginTop: 4 },
   header: {
-    height: 76,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingHorizontal: 12,
-    borderBottomWidth: 1,
-    borderBottomColor: '#243746',
+    height: 64, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 14,
+    borderBottomWidth: 1, borderBottomColor: '#243746',
   },
-
-  brand: {
-    flex: 1,
-  },
-
-  brandTitle: {
-    color: COLORS.gold,
-    fontSize: 25,
-    fontWeight: '900',
-  },
-
-  brandSubtitle: {
-    color: COLORS.muted,
-    fontSize: 10,
-    marginTop: 3,
-  },
-
-  headerButton: {
-    width: 38,
-    height: 40,
-    marginLeft: 5,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-
-  headerIcon: {
-    color: COLORS.white,
-    fontSize: 24,
-  },
-
-  modePanel: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    padding: 10,
-    gap: 8,
-    backgroundColor: COLORS.panel,
-  },
-
-  modeButton: {
-    paddingHorizontal: 13,
-    paddingVertical: 9,
-    borderRadius: 18,
-    backgroundColor: '#243746',
-  },
-
-  selectedMode: {
-    borderWidth: 1,
-    borderColor: COLORS.gold,
-  },
-
-  modeText: {
-    color: COLORS.white,
-    fontSize: 12,
-  },
-
-  welcome: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-
-  logo: {
-    width: 78,
-    height: 78,
-    borderRadius: 25,
-    borderWidth: 1.5,
-    borderColor: COLORS.gold,
-    backgroundColor: COLORS.panel,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 20,
-  },
-
-  logoText: {
-    fontSize: 45,
-    fontWeight: '900',
-    color: COLORS.gold,
-  },
-
-  welcomeTitle: {
-    fontSize: 29,
-    fontWeight: '900',
-    color: COLORS.gold,
-  },
-
-  welcomeDescription: {
-    color: COLORS.muted,
-    marginTop: 10,
-    marginBottom: 26,
-    textAlign: 'center',
-  },
-
-  suggestion: {
-    width: '100%',
-    minHeight: 49,
-    borderRadius: 14,
-    backgroundColor: COLORS.panel,
-    borderWidth: 1,
-    borderColor: '#2B4250',
-    marginBottom: 10,
-    paddingHorizontal: 15,
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-
-  suggestionText: {
-    color: COLORS.white,
-    fontSize: 14,
-  },
-
-  gold: {
-    color: COLORS.gold,
-    fontSize: 20,
-  },
-
-  messages: {
-    padding: 14,
-    paddingTop: 20,
-    paddingBottom: 20,
-  },
-
-  messageRow: {
-    flexDirection: 'row',
-    marginBottom: 15,
-  },
-
-  userRow: {
-    justifyContent: 'flex-end',
-  },
-
-  aiRow: {
-    justifyContent: 'flex-start',
-  },
-
-  bubble: {
-    maxWidth: '88%',
-    paddingHorizontal: 15,
-    paddingVertical: 12,
-    borderRadius: 17,
-  },
-
-  userBubble: {
-    backgroundColor: COLORS.gold,
-    borderBottomRightRadius: 4,
-  },
-
-  aiBubble: {
-    backgroundColor: COLORS.bubble,
-    borderBottomLeftRadius: 4,
-  },
-
-  messageText: {
-    color: COLORS.white,
-    fontSize: 15,
-    lineHeight: 23,
-  },
-
-  messageMeta: {
-    color: '#A8B8C5',
-    fontSize: 10,
-    marginTop: 7,
-  },
-
-  loading: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 9,
-    paddingHorizontal: 18,
-    paddingVertical: 9,
-  },
-
-  loadingText: {
-    color: COLORS.muted,
-    fontSize: 12,
-  },
-
-  composerArea: {
-    paddingHorizontal: 13,
-    paddingTop: 11,
-    paddingBottom: 8,
-    borderTopWidth: 1,
-    borderTopColor: '#243746',
-  },
-
+  hBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  hIcon: { color: WHITE, fontSize: 22 },
+  row: { flexDirection: 'row', marginBottom: 12 },
+  rowUser: { justifyContent: 'flex-end' },
+  rowAi: { justifyContent: 'flex-start' },
+  bubble: { maxWidth: '88%', borderRadius: 16, padding: 12 },
+  bUser: { backgroundColor: GOLD },
+  bAi: { backgroundColor: '#1B3342' },
+  msg: { color: WHITE, fontSize: 15, lineHeight: 22 },
+  img: { width: 200, height: 150, borderRadius: 10, marginBottom: 8 },
+  preview: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 14, paddingBottom: 6 },
+  thumb: { width: 54, height: 54, borderRadius: 8 },
+  composerArea: { padding: 12, borderTopWidth: 1, borderTopColor: '#243746' },
+  size: { color: MUTED, fontSize: 12, marginBottom: 8 },
   composer: {
-    minHeight: 57,
-    maxHeight: 140,
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingLeft: 15,
-    paddingRight: 7,
-    borderRadius: 24,
-    borderWidth: 1.5,
-    borderColor: COLORS.gold,
-    backgroundColor: COLORS.panel,
+    minHeight: 54, maxHeight: 140, flexDirection: 'row', alignItems: 'center',
+    borderRadius: 24, borderWidth: 1.5, borderColor: GOLD, backgroundColor: PANEL,
+    paddingHorizontal: 8,
   },
-
-  input: {
-    flex: 1,
-    color: COLORS.white,
-    fontSize: 15,
-    maxHeight: 115,
-    paddingVertical: 12,
+  iconBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
+  input: { flex: 1, color: WHITE, fontSize: 15, maxHeight: 110, paddingVertical: 10 },
+  send: {
+    width: 40, height: 40, borderRadius: 20, backgroundColor: GOLD,
+    alignItems: 'center', justifyContent: 'center', marginLeft: 6,
   },
-
-  sendButton: {
-    width: 43,
-    height: 43,
-    borderRadius: 22,
-    backgroundColor: COLORS.gold,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-
-  disabledButton: {
-    opacity: 0.45,
-  },
-
-  sendIcon: {
-    fontSize: 28,
-    color: COLORS.bg,
-    fontWeight: '800',
-    marginTop: -3,
-  },
-
-  footer: {
-    textAlign: 'center',
-    color: COLORS.muted,
-    fontSize: 10,
-    marginTop: 8,
-  },
+  sendIcon: { color: BG, fontSize: 24, fontWeight: '800' },
 });
-        
