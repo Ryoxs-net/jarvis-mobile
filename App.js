@@ -11,6 +11,7 @@ import { downloadAll, loadAll } from './model';
 import { quickReply } from './quick';
 import { loadProfile, saveProfile, funnyReply, buildSystemPrompt } from './persona';
 import { findFacts } from './bilik';
+const TEST_HINT = ' Şəkildə test sualları ola bilər. Hər sualı oxu və cavabı qısa yaz, məsələn "1) B". Oxuya bilmədiyin və ya əmin olmadığın sualı "əmin deyiləm" yaz, təxmin etmə.';
 import {SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 
 const C = {
@@ -265,11 +266,11 @@ export default function App() {
       const res = await aiRef.current.ctx.completion(
         {
           messages: [
-         { role: 'system', content: buildSystemPrompt(profile) + (facts.length ? ' Dəqiq məlumat: ' + facts.join(' ') : '') },
+         { role: 'system', content: buildSystemPrompt(profile) + (facts.length ? ' Dəqiq məlumat: ' + facts.join(' ') : '') + (img ? TEST_HINT : '') },
             ...history,
             { role: 'user', content },
           ],
-          n_predict: 300,
+          n_predict: img ? 500 : 300,
           temperature: 0.3,
           top_p: 0.9,
           stop: ['<|im_end|>'],
