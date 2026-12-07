@@ -1,486 +1,594 @@
-import React, { useEffect, useRef, useState } from 'react';
+
+import React, { useState, useRef, useEffect } from 'react';
 import {
-  View, Text, TextInput, TouchableOpacity, FlatList,
-  KeyboardAvoidingView, Platform, ActivityIndicator, Image, ImageBackground,
+  SafeAreaView,
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  FlatList,
+  KeyboardAvoidingView,
+  Platform,
+  StatusBar,
+  StyleSheet,
+  ActivityIndicator,
   Alert,
 } from 'react-native';
-import { StatusBar } from 'expo-status-bar';
-import * as FileSystem from 'expo-file-system';
-import * as ImagePicker from 'expo-image-picker';
-import * as ImageManipulator from 'expo-image-manipulator';
-import { Ionicons } from '@expo/vector-icons';
-import { C, s } from './styles';
-import Markdown from './Markdown';
-import Splash from './Splash';
-import SetupScreen from './SetupScreen';
-import { handleCommand } from './commands';
-import GenderScreen from './GenderScreen';
-import { loadProfile, saveProfile, funnyReply, buildSystemPrompt, pickGreeting } from './persona';
-import { micStart, micStop } from './mic';
-import { downloadAll, loadAll } from './model';
-import {
-  DIR, MODEL_PATH, MMPROJ_PATH, WHISPER_PATH,
-  SIZES, SIZE_NAMES, HB, iconColor, stopSpeech, speakText,
-} from './helpers';
+
+// SERVERIN HTTPS UNVANINI BURAYA YAZ
+const AI_SERVER_URL = 'https://SENIN-SERVER-UNVANIN';
+
+const COLORS = {
+  bg: '#0D1B26',
+  panel: '#182D3B',
+  bubble: '#1B3342',
+  gold: '#F4BF4F',
+  white: '#F4F6FA',
+  muted: '#93A7B5',
+  border: '#DDAF43',
+};
+
+const MODES = {
+  normal: 'normal',
+  zarafatcıl: 'zarafatcıl',
+  ciddi: 'ciddi',
+};
 
 export default function App() {
-  const [splash, setSplash] = useState(true);
-  return (
-    <View style={{ flex: 1, backgroundColor: C.bg }}>
-      <Main />
-      {splash && <Splash onDone={() => setSplash(false)} />}
-    </View>
-  );
-}
-
-function Main() {
-  const [stage, setStage] = useState('checking');
-  const [progress, setProgress] = useState(0);
-  const [errorText, setErrorText] = useState('');
-  const [vision, setVision] = useState(false);
   const [messages, setMessages] = useState([]);
   const [input, setInput] = useState('');
-  const [focused, setFocused] = useState(false);
-  const [pendingImage, setPendingImage] = useState(null);
-  const [busy, setBusy] = useState(false);
-  const [bgUri, setBgUri] = useState(null);
-  const [photoSize, setPhotoSize] = useState(336);
-  const [speak, setSpeak] = useState(false);
-  const [profile, setProfile] = useState(null);
-  const [hello] = useState(pickGreeting);
-  const [micReady, setMicReady] = useState(false);
-  const [listening, setListening] = useState(false);
-  const [transcribing, setTranscribing] = useState(false);
-  const ctxRef = useRef(null);
-  const whisperRef = useRef(null);
+  const [mode, setMode] = useState(MODES.normal);
+  const [modeVisible, setModeVisible] = useState(false);
+  const [loading, setLoading] = useState(false);
+
   const listRef = useRef(null);
-  const startedRef = useRef(false);
 
   useEffect(() => {
-    loadProfile().then(setProfile);
-  }, []);
+    listRef.current?.scrollToEnd({ animated: true });
+  }, [messages, loading]);
 
-  useEffect(() => {
-    (async () => {
-      const old = ['model.gguf', 'model3b.gguf', 'gemma4b.gguf', 'gemma4b-mmproj.gguf'];
-      for (const f of old) {
-        try {
-          await FileSystem.deleteAsync(DIR + f, { idempotent: true });
-        } catch (e) {}
-      }
-      try {
-        const files = await FileSystem.readDirectoryAsync(DIR);
-        const bg = files.find((f) => f.startsWith('bg-'));
-        if (bg) setBgUri(DIR + bg);
-      } catch (e) {}
-      const a = await FileSystem.getInfoAsync(MODEL_PATH);
-      const b = await FileSystem.getInfoAsync(MMPROJ_PATH);
-      const w = await FileSystem.getInfoAsync(WHISPER_PATH);
-      if (a.exists && b.exists && w.exists) loadModel();
-      else setStage('needModel');
-    })();
-  }, []);
+  async function sendMessage() {
+    const question = input.trim();
 
-  function toggleMode() {
-    const p = { ...profile, mode: profile.mode === 'serious' ? 'funny' : 'serious' };
-    setProfile(p);
-    saveProfile(p);
-  }
+    if (!question || loading) return;
 
-  function cycleSize() {
-    const i = SIZES.indexOf(photoSize);
-    setPhotoSize(SIZES[(i + 1) % SIZES.length]);
-  }
-
-  function toggleSpeak() {
-    stopSpeech();
-    setSpeak(!speak);
-  }
-
-  async function clearBackground(reset = true) {
-    try {
-      const files = await FileSystem.readDirectoryAsync(DIR);
-      for (const f of files) {
-        if (f.startsWith('bg-')) await FileSystem.deleteAsync(DIR + f, { idempotent: true });
-      }
-    } catch (e) {}
-    if (reset) setBgUri(null);
-  }
-
-  async function pickBackground() {
-    const r = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.7,
-    });
-    if (r.canceled) return;
-    try {
-      await clearBackground(false);
-      const dest = DIR + 'bg-' + Date.now() + '.jpg';
-      await FileSystem.copyAsync({ from: r.assets[0].uri, to: dest });
-      setBgUri(dest);
-    } catch (e) {}
-  }
-
-  async function downloadModel() {
-    try {
-      setStage('downloading');
-      await downloadAll(setProgress);
-      loadModel();
-    } catch (e) {
-      setErrorText('İndirme başarısız: ' + e.message + '\nİnterneti kontrol edip tekrar dene.');
-      setStage('error');
-    }
-  }
-
-  async function loadModel() {
-    try {
-      setStage('loading');
-      const r = await loadAll();
-      setVision(r.vision);
-      whisperRef.current = r.whisper;
-      setMicReady(!!r.whisper);
-      ctxRef.current = r.ctx;
-      setStage('ready');
-    } catch (e) {
-      setErrorText('Model yüklenemedi: ' + e.message);
-      setStage('error');
-    }
-  }
-
-  async function pickImage() {
-    const r = await ImagePicker.launchImageLibraryAsync({
-      mediaTypes: ImagePicker.MediaTypeOptions.Images,
-      quality: 0.8,
-    });
-    if (r.canceled) return;
-    const a = r.assets[0];
-    setPendingImage({ uri: a.uri, width: a.width, height: a.height });
-  }
-
-  async function startListening() {
-    if (busy || listening || transcribing || !whisperRef.current) return;
-    const r = await micStart();
-    if (r === 'ok') setListening(true);
-    else if (r === 'denied') {
-      Alert.alert('Mikrofon icazəsi lazımdır', 'Telefon ayarlarından Aze AI üçün mikrofon icazəsini aç.');
-    } else Alert.alert('Mikrofon açılmadı', r);
-  }
-
-  async function stopListening() {
-    if (!listening) return;
-    setListening(false);
-    setTranscribing(true);
-    let text = '';
-    try {
-      const b64 = await micStop();
-      if (!b64) {
-        setTranscribing(false);
-        Alert.alert('Çox qısadır', 'Bir az daha uzun danış.');
-        return;
-      }
-      const { promise } = whisperRef.current.transcribeData(b64, { language: 'az' });
-      const { result } = await promise;
-      text = (result || '').trim();
-    } catch (e) {
-      setTranscribing(false);
-      Alert.alert('Səs başa düşülmədi', String(e.message || e));
+    if (
+      AI_SERVER_URL.includes('SENIN-SERVER-UNVANIN')
+    ) {
+      Alert.alert(
+        'Server qoşulmayıb',
+        'Əvvəlcə AI_SERVER_URL hissəsinə AI serverinin HTTPS ünvanını yaz.'
+      );
       return;
     }
-    setTranscribing(false);
-    if (text) send(text, true);
-    else Alert.alert('Başa düşmədim', 'Bir də yoxlayarsan?');
-  }
 
-  async function send(textOverride, forceSpeak) {
-    const text = (typeof textOverride === 'string' ? textOverride : input).trim();
-    if ((!text && !pendingImage) || busy || !ctxRef.current) return;
-    if (!pendingImage) {
-      const cmd = (await funnyReply(text)) || (await handleCommand(text));
-      if (cmd) {
-        setInput('');
-        setMessages((prev) => [
-          ...prev,
-          { role: 'user', content: text },
-          { role: 'assistant', content: cmd },
-        ]);
-        if (speak || forceSpeak === true) speakText(cmd);
-        return;
-      }
-    }
-    setBusy(true);
-    startedRef.current = false;
-    stopSpeech();
-    const picked = pendingImage;
+    const userMessage = {
+      id: `${Date.now()}-user`,
+      role: 'user',
+      text: question,
+    };
+
+    const updatedMessages = [...messages, userMessage];
+
+    setMessages(updatedMessages);
     setInput('');
-    setPendingImage(null);
-
-    let imgUri = null;
-    if (picked) {
-      try {
-        const size = picked.width >= picked.height ? { width: photoSize } : { height: photoSize };
-        const out = await ImageManipulator.manipulateAsync(picked.uri, [{ resize: size }], {
-          compress: 0.8,
-          format: ImageManipulator.SaveFormat.JPEG,
-        });
-        imgUri = out.uri;
-      } catch (e) {
-        imgUri = picked.uri;
-      }
-    }
-
-    const userMsg = { role: 'user', content: text || 'Bu şəkli izah et.', image: imgUri };
-    const history = [...messages, userMsg];
-    setMessages([
-      ...history,
-      { role: 'assistant', content: imgUri ? 'Şəkilə baxıram… 0 san' : '…' },
-    ]);
-
-    const recent = history.slice(-7).map((m) => {
-      if (m === userMsg && m.image) {
-        return {
-          role: 'user',
-          content: [
-            { type: 'text', text: m.content + '\n\nQısa və aydın cavab ver.' },
-            { type: 'image_url', image_url: { url: m.image } },
-          ],
-        };
-      }
-      return { role: m.role, content: m.image ? '[şəkil] ' + m.content : m.content };
-    });
-    const prompt = [{ role: 'system', content: buildSystemPrompt(profile || {}) }, ...recent];
-
-    let acc = '';
-    let first = null;
-    let count = 0;
-    const started = Date.now();
-    const update = (t, stats) =>
-      setMessages((prev) => {
-        const copy = [...prev];
-        copy[copy.length - 1] = { role: 'assistant', content: t, stats };
-        return copy;
-      });
-
-    let timer = null;
-    if (imgUri) {
-      timer = setInterval(() => {
-        if (first === null) {
-          update('Şəkilə baxıram… ' + Math.round((Date.now() - started) / 1000) + ' san');
-        }
-      }, 1000);
-    }
+    setLoading(true);
 
     try {
-      await ctxRef.current.completion(
+      const response = await fetch(
+        `${AI_SERVER_URL}/chat`,
         {
-          messages: prompt,
-          n_predict: imgUri ? 400 : 768,
-          temperature: 0.6,
-          stop: ['<|im_end|>'],
-        },
-        (d) => {
-          if (first === null) first = Date.now();
-          startedRef.current = true;
-          count += 1;
-          acc += d.token;
-          update(acc);
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            mode,
+            messages: updatedMessages
+              .slice(-12)
+              .map(message => ({
+                role: message.role,
+                content: message.text,
+              })),
+          }),
         }
       );
-    } catch (e) {
-      acc = acc || 'Xəta baş verdi: ' + e.message;
-    }
-    if (timer) clearInterval(timer);
 
-    const end = Date.now();
-    let stats = null;
-    if (first !== null) {
-      const firstSec = Math.round(((first - started) / 1000) * 10) / 10;
-      const tps = count > 1 ? Math.round(((count - 1) / ((end - first) / 1000)) * 10) / 10 : 0;
-      stats = '⏱ ilk söz ' + firstSec + ' san · sürət ' + tps + ' tok/san';
-    }
-    update(acc, stats);
-    setBusy(false);
+      const data = await response.json();
 
-    // Sesli konuştuysan Jarvis da sesli cevap verir, yazdıysan sadece 🔊 açıksa konuşur
-    if ((speak || forceSpeak === true) && acc) {
-      speakText(acc);
-    }
-  }
+      if (!response.ok) {
+        throw new Error(
+          data.error || 'AI serverində xəta baş verdi.'
+        );
+      }
 
-  function stop() {
-    // Model daha ilk kelimeyi yazmadan durdurmaya çalışmak telefonu çökertebiliyor
-    if (!startedRef.current) return;
-    try {
-      ctxRef.current?.stopCompletion();
-    } catch (e) {}
-    stopSpeech();
+      if (!data.answer) {
+        throw new Error('AI boş cavab göndərdi.');
+      }
+
+      setMessages(previous => [
+        ...previous,
+        {
+          id: `${Date.now()}-ai`,
+          role: 'assistant',
+          text: data.answer,
+        },
+      ]);
+    } catch (error) {
+      setMessages(previous => [
+        ...previous,
+        {
+          id: `${Date.now()}-error`,
+          role: 'assistant',
+          text:
+            'AI ilə əlaqə qurulmadı. İnterneti və server ünvanını yoxla.\n\n' +
+            error.message,
+        },
+      ]);
+    } finally {
+      setLoading(false);
+    }
   }
 
   function newChat() {
-    if (!busy) {
-      stopSpeech();
-      setMessages([]);
-    }
+    if (loading) return;
+
+    setMessages([]);
+    setInput('');
   }
 
-  if (stage !== 'ready') {
+  function renderMessage({ item }) {
+    const isUser = item.role === 'user';
+
     return (
-      <SetupScreen
-        stage={stage}
-        progress={progress}
-        errorText={errorText}
-        onDownload={downloadModel}
-      />
+      <View
+        style={[
+          styles.messageRow,
+          isUser ? styles.userRow : styles.aiRow,
+        ]}
+      >
+        <View
+          style={[
+            styles.bubble,
+            isUser ? styles.userBubble : styles.aiBubble,
+          ]}
+        >
+          <Text style={styles.messageText}>
+            {item.text}
+          </Text>
+
+          <Text style={styles.messageMeta}>
+            {isUser ? 'Sən' : 'Aze AI'}
+          </Text>
+        </View>
+      </View>
     );
   }
-
-  if (profile === null) return <View style={{ flex: 1, backgroundColor: C.bg }} />;
-  if (!profile.gender) {
-    return (
-      <GenderScreen
-        onPick={(g) => {
-          const p = { ...profile, gender: g };
-          setProfile(p);
-          saveProfile(p);
-        }}
-      />
-    );
-  }
-
-  const Wrap = bgUri ? ImageBackground : View;
-  const wrapProps = bgUri ? { source: { uri: bgUri }, resizeMode: 'cover' } : {};
-  const canSend = input.trim().length > 0 || !!pendingImage;
-  const hc = iconColor(s.newChat, C.accent);
-  const pc = iconColor(s.photoText, C.accent);
-  const sendColor = iconColor(busy ? s.stopText : s.sendText, '#fff');
 
   return (
-    <Wrap style={{ flex: 1, backgroundColor: C.bg }} {...wrapProps}>
-      {bgUri ? <View style={s.shade} pointerEvents="none" /> : null}
-      <KeyboardAvoidingView style={s.root} behavior={Platform.OS === 'ios' ? 'padding' : undefined}>
-        <StatusBar style="light" />
-        <View style={s.headerRow}>
-          <Text style={s.header}>Aze AI</Text>
-          <View style={[s.headerBtns, { alignItems: 'center' }]}>
-            <TouchableOpacity style={HB} onPress={toggleMode}>
-              <Ionicons
-                name={profile.mode === 'serious' ? 'glasses-outline' : 'happy-outline'}
-                size={22}
-                color={hc}
-              />
-            </TouchableOpacity>
-            <TouchableOpacity style={HB} onPress={toggleSpeak}>
-              <Ionicons name={speak ? 'volume-high' : 'volume-mute'} size={22} color={hc} />
-            </TouchableOpacity>
-            {bgUri ? (
-              <TouchableOpacity style={HB} onPress={() => clearBackground()}>
-                <Ionicons name="refresh" size={22} color={hc} />
-              </TouchableOpacity>
-            ) : null}
-            <TouchableOpacity style={HB} onPress={pickBackground}>
-              <Ionicons name="color-palette-outline" size={22} color={hc} />
-            </TouchableOpacity>
-            <TouchableOpacity style={HB} onPress={newChat}>
-              <Ionicons name="create-outline" size={22} color={hc} />
-            </TouchableOpacity>
-          </View>
-        </View>
-        <FlatList
-          ref={listRef}
-          data={messages}
-          keyExtractor={(_, i) => String(i)}
-          contentContainerStyle={{ padding: 12 }}
-          onContentSizeChange={() => listRef.current?.scrollToEnd({ animated: !busy })}
-          ListEmptyComponent={
-            <Text style={s.empty}>
-              {hello}
-              {'\n\n'}Bir şey soruş{vision ? ' və ya şəkil göndər' : ''}
-              {micReady ? ', istəsən mikrofonla danış' : ''}. İnternet olmadan da işləyirəm.
+    <SafeAreaView style={styles.safe}>
+      <StatusBar
+        backgroundColor={COLORS.bg}
+        barStyle="light-content"
+      />
+
+      <KeyboardAvoidingView
+        style={styles.container}
+        behavior={
+          Platform.OS === 'ios' ? 'padding' : undefined
+        }
+      >
+        {/* BAŞLIQ */}
+        <View style={styles.header}>
+          <TouchableOpacity
+            onPress={newChat}
+            style={styles.brand}
+          >
+            <Text style={styles.brandTitle}>Aze AI</Text>
+            <Text style={styles.brandSubtitle}>
+              Süni intellekt köməkçin
             </Text>
-          }
-          renderItem={({ item, index }) => {
-            const streaming = busy && index === messages.length - 1 && item.role === 'assistant';
-            return (
-              <View style={[s.bubble, item.role === 'user' ? s.user : s.bot]}>
-                {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
-                {item.role === 'user' ? (
-                  <Text style={s.userText}>{item.content}</Text>
-                ) : (
-                  <Markdown text={item.content + (streaming ? ' ▍' : '')} />
-                )}
-                {item.stats ? <Text style={s.stats}>{item.stats}</Text> : null}
-              </View>
-            );
-          }}
-        />
-        <View style={s.inputArea}>
-          {pendingImage ? (
-            <View style={s.previewWrap}>
-              <View>
-                <Image source={{ uri: pendingImage.uri }} style={s.thumb} />
-                <TouchableOpacity style={s.thumbX} onPress={() => setPendingImage(null)}>
-                  <Ionicons name="close" size={14} color={iconColor(s.thumbXText, '#fff')} />
-                </TouchableOpacity>
-              </View>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.headerButton}
+            onPress={() => setModeVisible(!modeVisible)}
+          >
+            <Text style={styles.headerIcon}>☻</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.headerButton}
+            onPress={() => setModeVisible(!modeVisible)}
+          >
+            <Text style={styles.headerIcon}>⚙</Text>
+          </TouchableOpacity>
+
+          <TouchableOpacity
+            style={styles.headerButton}
+            onPress={newChat}
+          >
+            <Text style={styles.headerIcon}>＋</Text>
+          </TouchableOpacity>
+        </View>
+
+        {/* ŞƏXSİYYƏT REJİMLƏRİ */}
+        {modeVisible && (
+          <View style={styles.modePanel}>
+            {[
+              ['normal', '😊 Normal'],
+              ['zarafatcıl', '😎 Zarafatcıl'],
+              ['ciddi', '🎯 Ciddi'],
+            ].map(([value, label]) => (
+              <TouchableOpacity
+                key={value}
+                style={[
+                  styles.modeButton,
+                  mode === value && styles.selectedMode,
+                ]}
+                onPress={() => {
+                  setMode(value);
+                  setModeVisible(false);
+                }}
+              >
+                <Text style={styles.modeText}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+        )}
+
+        {/* ƏSAS SÖHBƏT */}
+        {messages.length === 0 ? (
+          <View style={styles.welcome}>
+            <View style={styles.logo}>
+              <Text style={styles.logoText}>A</Text>
             </View>
-          ) : null}
-          {listening || transcribing ? (
-            <View style={s.chip}>
-              <Text style={s.chipText}>
-                {listening ? 'Dinliyorum… bitirince dur simgesine dokun' : 'Ne dediğini çözüyorum…'}
-              </Text>
-            </View>
-          ) : null}
-          {vision ? (
-            <TouchableOpacity style={s.chip} onPress={cycleSize}>
-              <Text style={s.chipText}>
-                Foto ölçüsü: {photoSize} ({SIZE_NAMES[photoSize]})
-              </Text>
-            </TouchableOpacity>
-          ) : null}
-          <View style={s.inputRow}>
-            <View style={[s.pill, focused && s.pillFocus]}>
-              {vision ? (
-                <TouchableOpacity style={s.photoBtn} onPress={pickImage}>
-                  <Ionicons name="image-outline" size={24} color={pc} />
-                </TouchableOpacity>
-              ) : null}
-              {micReady ? (
-                <TouchableOpacity
-                  style={s.photoBtn}
-                  onPress={listening ? stopListening : startListening}
-                  disabled={busy || transcribing}
-                >
-                  {transcribing ? (
-                    <ActivityIndicator size="small" color={pc} />
-                  ) : (
-                    <Ionicons
-                      name={listening ? 'stop-circle' : 'mic-outline'}
-                      size={24}
-                      color={listening ? '#FF4D4F' : pc}
-                    />
-                  )}
-                </TouchableOpacity>
-              ) : null}
-              <TextInput
-                style={s.input}
-                value={input}
-                onChangeText={setInput}
-                onFocus={() => setFocused(true)}
-                onBlur={() => setFocused(false)}
-                placeholder="Aze AI-yə yaz…"
-                placeholderTextColor="#6F8798"
-                multiline
-              />
-            </View>
+
+            <Text style={styles.welcomeTitle}>
+              Aze AI
+            </Text>
+
+            <Text style={styles.welcomeDescription}>
+              Salam! Mənə istədiyin sualı ver.
+            </Text>
+
             <TouchableOpacity
-              style={[s.send, !busy && !canSend && s.sendOff]}
-              onPress={() => (busy ? stop() : send())}
+              style={styles.suggestion}
+              onPress={() =>
+                setInput('Özünü təqdim et')
+              }
             >
-              <Ionicons name={busy ? 'stop' : 'arrow-up'} size={busy ? 18 : 22} color={sendColor} />
+              <Text style={styles.suggestionText}>
+                Özünü təqdim et
+              </Text>
+              <Text style={styles.gold}>↗</Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={styles.suggestion}
+              onPress={() =>
+                setInput('Mənə maraqlı bir şey öyrət')
+              }
+            >
+              <Text style={styles.suggestionText}>
+                Mənə maraqlı bir şey öyrət
+              </Text>
+              <Text style={styles.gold}>↗</Text>
             </TouchableOpacity>
           </View>
+        ) : (
+          <FlatList
+            ref={listRef}
+            data={messages}
+            renderItem={renderMessage}
+            keyExtractor={item => item.id}
+            contentContainerStyle={styles.messages}
+            keyboardShouldPersistTaps="handled"
+          />
+        )}
+
+        {loading && (
+          <View style={styles.loading}>
+            <ActivityIndicator
+              color={COLORS.gold}
+              size="small"
+            />
+            <Text style={styles.loadingText}>
+              Aze AI düşünür...
+            </Text>
+          </View>
+        )}
+
+        {/* MESAJ YAZMA SAHƏSİ */}
+        <View style={styles.composerArea}>
+          <View style={styles.composer}>
+            <TextInput
+              value={input}
+              onChangeText={setInput}
+              placeholder="Aze AI-yə yaz..."
+              placeholderTextColor={COLORS.muted}
+              style={styles.input}
+              multiline
+              maxLength={8000}
+              editable={!loading}
+            />
+
+            <TouchableOpacity
+              style={[
+                styles.sendButton,
+                (!input.trim() || loading) &&
+                  styles.disabledButton,
+              ]}
+              onPress={sendMessage}
+              disabled={!input.trim() || loading}
+            >
+              <Text style={styles.sendIcon}>↑</Text>
+            </TouchableOpacity>
+          </View>
+
+          <Text style={styles.footer}>
+            Aze AI • AI rejimi
+          </Text>
         </View>
       </KeyboardAvoidingView>
-    </Wrap>
+    </SafeAreaView>
   );
-                   }
+}
+
+const styles = StyleSheet.create({
+  safe: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+
+  container: {
+    flex: 1,
+    backgroundColor: COLORS.bg,
+  },
+
+  header: {
+    height: 76,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: '#243746',
+  },
+
+  brand: {
+    flex: 1,
+  },
+
+  brandTitle: {
+    color: COLORS.gold,
+    fontSize: 25,
+    fontWeight: '900',
+  },
+
+  brandSubtitle: {
+    color: COLORS.muted,
+    fontSize: 10,
+    marginTop: 3,
+  },
+
+  headerButton: {
+    width: 38,
+    height: 40,
+    marginLeft: 5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  headerIcon: {
+    color: COLORS.white,
+    fontSize: 24,
+  },
+
+  modePanel: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    padding: 10,
+    gap: 8,
+    backgroundColor: COLORS.panel,
+  },
+
+  modeButton: {
+    paddingHorizontal: 13,
+    paddingVertical: 9,
+    borderRadius: 18,
+    backgroundColor: '#243746',
+  },
+
+  selectedMode: {
+    borderWidth: 1,
+    borderColor: COLORS.gold,
+  },
+
+  modeText: {
+    color: COLORS.white,
+    fontSize: 12,
+  },
+
+  welcome: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+
+  logo: {
+    width: 78,
+    height: 78,
+    borderRadius: 25,
+    borderWidth: 1.5,
+    borderColor: COLORS.gold,
+    backgroundColor: COLORS.panel,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 20,
+  },
+
+  logoText: {
+    fontSize: 45,
+    fontWeight: '900',
+    color: COLORS.gold,
+  },
+
+  welcomeTitle: {
+    fontSize: 29,
+    fontWeight: '900',
+    color: COLORS.gold,
+  },
+
+  welcomeDescription: {
+    color: COLORS.muted,
+    marginTop: 10,
+    marginBottom: 26,
+    textAlign: 'center',
+  },
+
+  suggestion: {
+    width: '100%',
+    minHeight: 49,
+    borderRadius: 14,
+    backgroundColor: COLORS.panel,
+    borderWidth: 1,
+    borderColor: '#2B4250',
+    marginBottom: 10,
+    paddingHorizontal: 15,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+
+  suggestionText: {
+    color: COLORS.white,
+    fontSize: 14,
+  },
+
+  gold: {
+    color: COLORS.gold,
+    fontSize: 20,
+  },
+
+  messages: {
+    padding: 14,
+    paddingTop: 20,
+    paddingBottom: 20,
+  },
+
+  messageRow: {
+    flexDirection: 'row',
+    marginBottom: 15,
+  },
+
+  userRow: {
+    justifyContent: 'flex-end',
+  },
+
+  aiRow: {
+    justifyContent: 'flex-start',
+  },
+
+  bubble: {
+    maxWidth: '88%',
+    paddingHorizontal: 15,
+    paddingVertical: 12,
+    borderRadius: 17,
+  },
+
+  userBubble: {
+    backgroundColor: COLORS.gold,
+    borderBottomRightRadius: 4,
+  },
+
+  aiBubble: {
+    backgroundColor: COLORS.bubble,
+    borderBottomLeftRadius: 4,
+  },
+
+  messageText: {
+    color: COLORS.white,
+    fontSize: 15,
+    lineHeight: 23,
+  },
+
+  messageMeta: {
+    color: '#A8B8C5',
+    fontSize: 10,
+    marginTop: 7,
+  },
+
+  loading: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 9,
+    paddingHorizontal: 18,
+    paddingVertical: 9,
+  },
+
+  loadingText: {
+    color: COLORS.muted,
+    fontSize: 12,
+  },
+
+  composerArea: {
+    paddingHorizontal: 13,
+    paddingTop: 11,
+    paddingBottom: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#243746',
+  },
+
+  composer: {
+    minHeight: 57,
+    maxHeight: 140,
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingLeft: 15,
+    paddingRight: 7,
+    borderRadius: 24,
+    borderWidth: 1.5,
+    borderColor: COLORS.gold,
+    backgroundColor: COLORS.panel,
+  },
+
+  input: {
+    flex: 1,
+    color: COLORS.white,
+    fontSize: 15,
+    maxHeight: 115,
+    paddingVertical: 12,
+  },
+
+  sendButton: {
+    width: 43,
+    height: 43,
+    borderRadius: 22,
+    backgroundColor: COLORS.gold,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+
+  disabledButton: {
+    opacity: 0.45,
+  },
+
+  sendIcon: {
+    fontSize: 28,
+    color: COLORS.bg,
+    fontWeight: '800',
+    marginTop: -3,
+  },
+
+  footer: {
+    textAlign: 'center',
+    color: COLORS.muted,
+    fontSize: 10,
+    marginTop: 8,
+  },
+});
+        
