@@ -1,13 +1,18 @@
-
 {
   "expo": {
     "name": "Aze AI",
-    "slug": "aze-ai",
+    "slug": "Aze AI",
     "version": "1.0.0",
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
+    "icon": "./assets/icon.png",
     "android": {
-      "package": "com.azeai.assistant"
+      "package": "com.jarvis.mobile",
+      "permissions": ["RECORD_AUDIO", "com.android.alarm.permission.SET_ALARM"],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-foreground.png",
+        "backgroundColor": "#0F1E28"
+      }
     }
   }
 }
