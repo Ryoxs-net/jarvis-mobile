@@ -1,19 +1,23 @@
-
 {
-  "name": "aze-ai",
+  "name": "Aze-AI",
   "version": "1.0.0",
-  "private": true,
   "main": "node_modules/expo/AppEntry.js",
-  "scripts": {
-    "start": "expo start",
-    "android": "expo run:android",
-    "prebuild": "expo prebuild"
-  },
   "dependencies": {
-    "@react-native-async-storage/async-storage": "2.2.0",
-    "expo": "~54.0.0",
-    "expo-speech": "~14.0.7",
-    "react": "19.1.0",
-    "react-native": "0.81.5"
+    "@expo/vector-icons": "^14.0.0",
+    "@fugood/react-native-audio-pcm-stream": "1.1.4",
+    "buffer": "^6.0.3",
+    "whisper.rn": "0.6.0",
+    "expo": "~52.0.0",
+    "expo-asset": "~11.0.5",
+    "expo-file-system": "~18.0.0",
+    "expo-font": "~13.0.1",
+    "expo-image-manipulator": "~13.0.5",
+    "expo-image-picker": "~16.0.3",
+    "expo-intent-launcher": "~12.0.2",
+    "expo-speech": "~13.0.0",
+    "expo-status-bar": "~2.0.0",
+    "llama.rn": "0.6.1",
+    "react": "18.3.1",
+    "react-native": "0.76.9"
   }
 }
