@@ -10,7 +10,8 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import { downloadAll, loadAll } from './model';
 import { quickReply } from './quick';
 import { loadProfile, saveProfile, funnyReply, buildSystemPrompt } from './persona';
-import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
+import { findFacts } from './bilik';
+import {SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 
 const C = {
   bg: '#070D1B',
@@ -264,7 +265,7 @@ export default function App() {
       const res = await aiRef.current.ctx.completion(
         {
           messages: [
-            { role: 'system', content: buildSystemPrompt(profile) },
+         { role: 'system', content: buildSystemPrompt(profile) + (facts.length ? ' Dəqiq məlumat: ' + facts.join(' ') : '') },
             ...history,
             { role: 'user', content },
           ],
