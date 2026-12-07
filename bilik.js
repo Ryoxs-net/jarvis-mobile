@@ -14,7 +14,7 @@
   { k: ['kelvin'], t: 'T(K) = t(°C) + 273.' },
   { k: ['planet', 'gunes sistem'], t: 'Günəş sistemində 8 planet var: Merkuri, Venera, Yer, Mars, Yupiter, Saturn, Uran, Neptun.' },
   { k: ['sait'], t: 'Azərbaycan dilində 9 sait var: a, e, ə, ı, i, o, ö, u, ü. Samit sayı 23-dür.' },
-  { k: ['hal', 'adliq', 'yiyelik', 'yonluk', 'tesirlik', 'yerlik', 'cixisliq'], t: 'İsmin 6 halı var: adlıq (kim? nə?), yiyəlik (kimin? nəyin?), yönlük (kimə? nəyə?), təsirlik (kimi? nəyi?), yerlik (kimdə? nədə?), çıxışlıq (kimdən? nədən?).' },
+  { k: ['ismin hal', 'adliq', 'yiyelik', 'yonluk', 'tesirlik', 'yerlik', 'cixisliq'], t: 'İsmin 6 halı var: adlıq (kim? nə?), yiyəlik (kimin? nəyin?), yönlük (kimə? nəyə?), təsirlik (kimi? nəyi?), yerlik (kimdə? nədə?), çıxışlıq (kimdən? nədən?).' },
   { k: ['nitq hisse'], t: 'Müstəqil nitq hissələri: isim, sifət, say, əvəzlik, feil, zərf. Köməkçi nitq hissələri: qoşma, bağlayıcı, ədat. Nida ayrıca qeyd olunur.' },
   { k: ['cumle uzv', 'mubteda', 'xeber'], t: 'Cümlə üzvləri: mübtəda (kim? nə?), xəbər (nə edir? necədir?), tamamlıq, təyin (hansı? neçənci?), zərflik (necə? harada? nə vaxt?).' },
   { k: ['xetai', 'sefevi'], t: 'Şah İsmayıl Xətai 1501-ci ildə Təbrizdə Səfəvilər dövlətini yaratdı.' },
