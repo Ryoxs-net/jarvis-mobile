@@ -52,9 +52,14 @@ export const clearNotes = () => writeJson(NOTES, []);
 // Mesaj "yadda saxla" ilə bitirsə, mətni daimi yaddaşa yazır.
 // Nəticə: cavab mətni, ya da null (bu, yadda saxlama mesajı deyil).
 export async function learnNote(text) {
-  const m = String(text).match(/^([\s\S]+?)[\s,.;:!-]*yadda\s+saxla[\s.!]*$/i);
-  if (!m) return null;
-  const body = m[1].trim();
+  const t = String(text);
+  const atStart = /^\s*yadda\s+saxla\b[\s.!:,;-]*/i;
+  const atEnd = /[\s,.;:!-]*yadda\s+saxla[\s.!]*$/i;
+  let body = null;
+  if (atStart.test(t)) body = t.replace(atStart, '');
+  else if (atEnd.test(t)) body = t.replace(atEnd, '');
+  if (body === null) return null;
+  body = body.trim();
   if (!body) return null;
   const notes = await readJson(NOTES, []);
   notes.push(body);
