@@ -12,6 +12,7 @@ import { quickReply } from './quick';
 import {
   loadProfile, saveProfile, funnyReply, buildSystemPrompt,
   learnNote, loadNotes, clearNotes, loadChats, saveChats,
+  answerFromNotes, listTopics,
 } from './persona';
 import { findFacts } from './bilik';
 import { solveGeometry } from './geo';
@@ -180,6 +181,11 @@ export default function App() {
       }
       const prevUser = [...messages].reverse().find((m) => m.role === 'user' && !m.image);
       let fast = solveGeometry(text, prevUser ? prevUser.text : '');
+      if (!fast) fast = await listTopics(text);
+      if (!fast) {
+        const kb = await answerFromNotes(text);
+        fast = kb.direct;
+      }
       if (!fast) fast = quickReply(text);
       if (!fast) fast = await funnyReply(text);
       if (fast) {
@@ -197,7 +203,8 @@ export default function App() {
     setBusy(true);
     show('...');
     try {
-      const notes = await loadNotes();
+      const kb = await answerFromNotes(userText);
+      const notes = kb.context;
       const facts = findFacts(userText);
       const sys =
         buildSystemPrompt(profile, notes) +
@@ -493,4 +500,4 @@ export default function App() {
   );
 }
 
-      
+                                    
