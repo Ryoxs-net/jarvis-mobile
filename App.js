@@ -14,6 +14,7 @@ import {
   learnNote, loadNotes, clearNotes, loadChats, saveChats,
 } from './persona';
 import { findFacts } from './bilik';
+import { solveGeometry } from './geo';
 import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 import { C, VoiceOrb, FadeIn, Pop, DRAWER_W } from './ui';
 import { s } from './styles';
@@ -177,7 +178,9 @@ export default function App() {
         say(learned);
         return;
       }
-      let fast = quickReply(text);
+      const prevUser = [...messages].reverse().find((m) => m.role === 'user' && !m.image);
+      let fast = solveGeometry(text, prevUser ? prevUser.text : '');
+      if (!fast) fast = quickReply(text);
       if (!fast) fast = await funnyReply(text);
       if (fast) {
         show(fast);
@@ -489,3 +492,5 @@ export default function App() {
     </SafeAreaView>
   );
 }
+
+      
