@@ -112,6 +112,16 @@ export function searchNotes(question, notes) {
 export async function answerFromNotes(question) {
   const notes = await readJson(NOTES, []);
   if (!notes.length) return { direct: null, context: [] };
+    const ql = String(question).toLowerCase();
+  if (/k[iıi]m[əe]m|ad[ıi]m\s*n[əe]dir|ad[ıi]m[ıi]\s*bil/.test(ql)) {
+    for (const n of notes) {
+      const m = String(n).match(/ad[ıiİ]m[ıiİ]?\s+([^\s,.!?]+)/i);
+      if (m) {
+        const nm = m[1].charAt(0).toUpperCase() + m[1].slice(1);
+        return { direct: 'Sənin adın ' + nm + ' 😊', context: [] };
+      }
+    }
+  }
   const found = searchNotes(question, notes);
   if (!found.length) return { direct: null, context: [] };
   const best = found[0].score;
