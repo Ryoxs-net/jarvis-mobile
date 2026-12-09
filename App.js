@@ -9,10 +9,15 @@ import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { downloadAll, loadAll } from './model';
 import { quickReply } from './quick';
-import { loadProfile, saveProfile, funnyReply, buildSystemPrompt } from './persona';
+import {
+  loadProfile, saveProfile, funnyReply, buildSystemPrompt,
+  learnNote, loadNotes, clearNotes, loadChats, saveChats,
+} from './persona';
 import { findFacts } from './bilik';
-const TEST_HINT = ' Şəkildə test sualları ola bilər. Hər sualı oxu və cavabı qısa yaz, məsələn "1) B". Oxuya bilmədiyin və ya əmin olmadığın sualı "əmin deyiləm" yaz, təxmin etmə.';
-import {SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
+import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
+
+const TEST_HINT =
+  ' Şəkildə test sualları ola bilər. Hər sualı oxu və cavabı qısa yaz, məsələn "1) B". Oxuya bilmədiyin və ya əmin olmadığın sualı "əmin deyiləm" yaz, təxmin etmə.';
 
 const C = {
   bg: '#070D1B',
@@ -25,6 +30,9 @@ const C = {
   muted: '#A5B3CC',
   line: '#243653',
 };
+
+const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
+const DRAWER_W = 300;
 
 // ---------- Animasiyalı səs kürəsi ----------
 function VoiceOrb({ size = 150, active = false }) {
@@ -135,7 +143,7 @@ function Pop({ children, style }) {
     <Animated.View
       style={[style, {
         opacity: v,
-        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.9, 1] }) }],
+        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }],
       }]}
     >
       {children}
@@ -154,16 +162,26 @@ export default function App() {
   const [sizeIdx, setSizeIdx] = useState(1);
   const [photo, setPhoto] = useState(null);
   const [speak, setSpeak] = useState(true);
-  const [panel, setPanel] = useState(false);
+  const [chats, setChats] = useState([]);
+  const [drawer, setDrawer] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [noteCount, setNoteCount] = useState(0);
   const aiRef = useRef(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
+  const chatIdRef = useRef(null);
+  const chatsRef = useRef([]);
+  const drawerX = useRef(new Animated.Value(0)).current;
 
   useEffect(() => {
     (async () => {
       try {
         const p = await loadProfile();
         setProfile(p);
+        const saved = await loadChats();
+        chatsRef.current = saved;
+        setChats(saved);
+        setNoteCount((await loadNotes()).length);
         setStatus('Model yüklənir (ilk dəfə uzun çəkə bilər)...');
         await downloadAll((x) => setProgress(x));
         setStatus('Model işə düşür...');
@@ -178,6 +196,39 @@ export default function App() {
   useEffect(() => {
     listRef.current?.scrollToEnd({ animated: true });
   }, [messages]);
+
+  // Söhbət bitəndə avtomatik yadda saxla
+  useEffect(() => {
+    if (busy || messages.length === 0) return;
+    if (!chatIdRef.current) chatIdRef.current = String(Date.now());
+    const id = chatIdRef.current;
+    const firstUser = messages.find((m) => m.role === 'user');
+    const title = String(firstUser?.text || 'Söhbət').replace(/\s+/g, ' ').slice(0, 40);
+    const entry = {
+      id, title, updated: Date.now(),
+      messages: messages.filter((m) => m.text !== '...'),
+    };
+    const next = [entry, ...chatsRef.current.filter((c) => c.id !== id)].slice(0, 50);
+    commitChats(next);
+  }, [messages, busy]);
+
+  function commitChats(next) {
+    chatsRef.current = next;
+    setChats(next);
+    saveChats(next);
+  }
+
+  function openDrawer() {
+    setDrawer(true);
+    drawerX.setValue(0);
+    Animated.timing(drawerX, { toValue: 1, duration: 220, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+  }
+
+  function closeDrawer() {
+    Animated.timing(drawerX, { toValue: 0, duration: 180, easing: Easing.in(Easing.cubic), useNativeDriver: true }).start(() => {
+      setDrawer(false);
+    });
+  }
 
   function say(t) {
     if (!speak) return;
@@ -235,8 +286,15 @@ export default function App() {
           : [...m, { id: aiId, role: 'assistant', text: t }];
       });
 
-    // 1) Modelsiz cavablar: salam, saat, tarix, hesablama, öyrədilən zarafatlar
+    // 1) Modelsiz cavablar: yadda saxla, salam, saat, tarix, hesablama, öyrədilən zarafatlar
     if (!img) {
+      const learned = await learnNote(text);
+      if (learned) {
+        setNoteCount((await loadNotes()).length);
+        show(learned);
+        say(learned);
+        return;
+      }
       let fast = quickReply(text);
       if (!fast) fast = await funnyReply(text);
       if (fast) {
@@ -254,6 +312,12 @@ export default function App() {
     setBusy(true);
     show('...');
     try {
+      const notes = await loadNotes();
+      const facts = findFacts(userText);
+      const sys =
+        buildSystemPrompt(profile, notes) +
+        (facts.length ? ' Dəqiq məlumat: ' + facts.join(' ') : '') +
+        (img ? TEST_HINT : '');
       let content = userText;
       if (img) {
         const small = await shrink(img);
@@ -266,7 +330,7 @@ export default function App() {
       const res = await aiRef.current.ctx.completion(
         {
           messages: [
-         { role: 'system', content: buildSystemPrompt(profile) + (findFacts(userText).length ? ' Dəqiq məlumat: ' + findFacts(userText).join(' ') : '') + (img ? ' Şəkildə test sualları ola bilər. Hər sualı oxu və cavabı qısa yaz, məsələn "1) B". Oxuya bilmədiyin və ya əmin olmadığın sualı "əmin deyiləm" yaz, təxmin etmə.' : '') },
+            { role: 'system', content: sys },
             ...history,
             { role: 'user', content },
           ],
@@ -292,14 +356,35 @@ export default function App() {
 
   function newChat() {
     if (busy) return;
+    chatIdRef.current = null;
     setMessages([]);
-    setPanel(false);
+    if (drawer) closeDrawer();
+  }
+
+  function openChat(c) {
+    if (busy) return;
+    chatIdRef.current = c.id;
+    setMessages(c.messages || []);
+    closeDrawer();
+  }
+
+  function deleteChat(id) {
+    commitChats(chatsRef.current.filter((c) => c.id !== id));
+    if (chatIdRef.current === id) {
+      chatIdRef.current = null;
+      setMessages([]);
+    }
   }
 
   async function setMode(mode) {
     const next = { ...profile, mode };
     setProfile(next);
     await saveProfile(next);
+  }
+
+  async function wipeNotes() {
+    await clearNotes();
+    setNoteCount(0);
   }
 
   // ---------- Yüklənmə ekranı ----------
@@ -331,32 +416,17 @@ export default function App() {
       >
         {/* Başlıq */}
         <View style={s.header}>
-          <View style={s.logo}><Text style={{ fontSize: 24 }}>🧠</Text></View>
-          <View style={{ flex: 1, marginLeft: 12 }}>
+          <TouchableOpacity style={s.hBtn} onPress={openDrawer}>
+            <Text style={s.hIcon}>☰</Text>
+          </TouchableOpacity>
+          <View style={{ flex: 1, marginLeft: 8 }}>
             <Text style={s.brand}>Aze AI</Text>
             <Text style={s.sub}>Azərbaycan dilində süni intellekt</Text>
           </View>
-          <TouchableOpacity style={s.hBtn} onPress={() => setPanel(!panel)}>
-            <Text style={s.hIcon}>⚙</Text>
+          <TouchableOpacity style={s.hBtn} onPress={newChat}>
+            <Text style={s.hIcon}>✎</Text>
           </TouchableOpacity>
         </View>
-
-        {panel && (
-          <View style={s.panel}>
-            <TouchableOpacity style={[s.chip, profile.mode === 'funny' && s.chipOn]} onPress={() => setMode('funny')}>
-              <Text style={s.chipText}>😎 Zarafatcıl</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={[s.chip, profile.mode === 'serious' && s.chipOn]} onPress={() => setMode('serious')}>
-              <Text style={s.chipText}>🎯 Ciddi</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.chip} onPress={() => setSpeak((v) => !v)}>
-              <Text style={s.chipText}>{speak ? '🔊 Səs açıq' : '🔇 Səs bağlı'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.chip} onPress={newChat}>
-              <Text style={s.chipText}>＋ Yeni söhbət</Text>
-            </TouchableOpacity>
-          </View>
-        )}
 
         {/* Əsas hissə */}
         {empty ? (
@@ -382,23 +452,30 @@ export default function App() {
             ref={listRef}
             data={messages}
             keyExtractor={(i) => i.id}
-            contentContainerStyle={{ padding: 14 }}
+            contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 16, paddingBottom: 8 }}
             keyboardShouldPersistTaps="handled"
             renderItem={({ item }) => {
               const user = item.role === 'user';
+              if (user) {
+                return (
+                  <Pop style={[s.row, s.rowUser]}>
+                    <View style={s.bUser}>
+                      {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
+                      <Text style={s.userText}>{item.text}</Text>
+                    </View>
+                  </Pop>
+                );
+              }
               return (
-                <Pop style={[s.row, user ? s.rowUser : s.rowAi]}>
-                  <View style={[s.bubble, user ? s.bUser : s.bAi]}>
-                    {item.image ? <Image source={{ uri: item.image }} style={s.img} /> : null}
-                    <Text style={s.msg}>{item.text}</Text>
-                  </View>
-                </Pop>
+                <View style={s.rowAi}>
+                  <Text style={s.aiText} selectable>{item.text}</Text>
+                </View>
               );
             }}
             ListFooterComponent={
               busy ? (
-                <View style={{ alignItems: 'center' }}>
-                  <VoiceOrb size={46} active />
+                <View style={{ alignItems: 'flex-start' }}>
+                  <VoiceOrb size={36} active />
                 </View>
               ) : null
             }
@@ -449,67 +526,59 @@ export default function App() {
           <Text style={s.footer}>Aze AI cavabları səhv edə bilər · Vacib məlumatları yoxla</Text>
         </View>
       </KeyboardAvoidingView>
-    </SafeAreaView>
-  );
-}
 
-const s = StyleSheet.create({
-  safe: { flex: 1, backgroundColor: C.bg },
-  center: { flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24 },
-  brand: { color: C.text, fontSize: 22, fontWeight: '900' },
-  sub: { color: C.muted, fontSize: 11, marginTop: 2 },
-  muted: { color: C.muted, fontSize: 13, textAlign: 'center', marginTop: 4 },
-  header: {
-    minHeight: 76, flexDirection: 'row', alignItems: 'center', paddingHorizontal: 16,
-    borderBottomWidth: 1, borderBottomColor: C.line,
-  },
-  logo: {
-    width: 46, height: 46, borderRadius: 14, backgroundColor: '#102B4A',
-    borderWidth: 1, borderColor: C.cyan, alignItems: 'center', justifyContent: 'center',
-  },
-  hBtn: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  hIcon: { color: C.cyan, fontSize: 22 },
-  panel: {
-    flexDirection: 'row', flexWrap: 'wrap', gap: 8, padding: 12,
-    backgroundColor: C.panel, borderBottomWidth: 1, borderBottomColor: C.line,
-  },
-  chip: {
-    borderRadius: 20, backgroundColor: C.card, borderWidth: 1, borderColor: C.line,
-    paddingVertical: 9, paddingHorizontal: 12,
-  },
-  chipOn: { borderColor: C.cyan, backgroundColor: '#12324D' },
-  chipText: { color: C.text, fontSize: 12 },
-  empty: { flexGrow: 1, alignItems: 'center', justifyContent: 'center', padding: 20 },
-  hello: { color: C.text, fontSize: 23, fontWeight: '900', textAlign: 'center' },
-  helloSub: { color: C.muted, fontSize: 15, marginTop: 10, marginBottom: 26 },
-  cards: { flexDirection: 'row', gap: 12, width: '100%' },
-  cardBtn: {
-    flex: 1, minHeight: 96, backgroundColor: C.card, borderRadius: 18,
-    borderWidth: 1, borderColor: C.line, alignItems: 'center', justifyContent: 'center',
-  },
-  cardIcon: { fontSize: 26, marginBottom: 8 },
-  cardText: { color: C.text, fontWeight: '700' },
-  row: { flexDirection: 'row', marginBottom: 12 },
-  rowUser: { justifyContent: 'flex-end' },
-  rowAi: { justifyContent: 'flex-start' },
-  bubble: { maxWidth: '86%', borderRadius: 18, padding: 13 },
-  bUser: { backgroundColor: '#1B4F8A', borderBottomRightRadius: 4 },
-  bAi: { backgroundColor: C.card, borderBottomLeftRadius: 4, borderWidth: 1, borderColor: C.line },
-  msg: { color: C.text, fontSize: 15, lineHeight: 22 },
-  img: { width: 200, height: 150, borderRadius: 10, marginBottom: 8 },
-  preview: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingHorizontal: 16, paddingBottom: 6 },
-  thumb: { width: 54, height: 54, borderRadius: 8 },
-  composerArea: { paddingHorizontal: 14, paddingTop: 8, paddingBottom: 8 },
-  size: { color: C.muted, fontSize: 12, marginBottom: 8 },
-  composer: {
-    minHeight: 56, maxHeight: 140, flexDirection: 'row', alignItems: 'center',
-    borderRadius: 28, borderWidth: 1.5, borderColor: C.line, backgroundColor: C.panel,
-    paddingHorizontal: 8,
-  },
-  iconBtn: { width: 38, height: 40, alignItems: 'center', justifyContent: 'center' },
-  micIcon: { fontSize: 20 },
-  input: { flex: 1, color: C.text, fontSize: 15, maxHeight: 110, paddingVertical: 10, paddingHorizontal: 6 },
-  send: { width: 40, height: 40, alignItems: 'center', justifyContent: 'center' },
-  sendIcon: { color: C.cyan, fontSize: 22 },
-  footer: { color: '#71829D', fontSize: 10, textAlign: 'center', marginTop: 8 },
-});
+      {/* Yan menyu: söhbət tarixçəsi + ayarlar */}
+      {drawer && (
+        <View style={StyleSheet.absoluteFill}>
+          <Animated.View
+            style={[
+              StyleSheet.absoluteFill,
+              { backgroundColor: '#000', opacity: drawerX.interpolate({ inputRange: [0, 1], outputRange: [0, 0.55] }) },
+            ]}
+          >
+            <TouchableOpacity style={{ flex: 1 }} activeOpacity={1} onPress={closeDrawer} />
+          </Animated.View>
+          <Animated.View
+            style={[
+              s.drawer,
+              { transform: [{ translateX: drawerX.interpolate({ inputRange: [0, 1], outputRange: [-DRAWER_W, 0] }) }] },
+            ]}
+          >
+            <Text style={s.drawerTitle}>Aze AI</Text>
+
+            <TouchableOpacity style={s.newBtn} onPress={newChat}>
+              <Text style={s.newBtnText}>＋ Yeni söhbət</Text>
+            </TouchableOpacity>
+
+            <Text style={s.drawerLabel}>Son söhbətlər</Text>
+            <ScrollView style={{ flex: 1 }} showsVerticalScrollIndicator={false}>
+              {chats.length === 0 && <Text style={s.drawerEmpty}>Hələ söhbət yoxdur</Text>}
+              {chats.map((c) => (
+                <View key={c.id} style={[s.chatItem, c.id === chatIdRef.current && s.chatItemOn]}>
+                  <TouchableOpacity style={{ flex: 1 }} onPress={() => openChat(c)}>
+                    <Text style={s.chatTitle} numberOfLines={1}>{c.title}</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={s.delBtn} onPress={() => deleteChat(c.id)}>
+                    <Text style={s.delText}>✕</Text>
+                  </TouchableOpacity>
+                </View>
+              ))}
+            </ScrollView>
+
+            {showSettings && (
+              <View style={s.settings}>
+                <View style={s.chipRow}>
+                  <TouchableOpacity style={[s.chip, profile.mode === 'funny' && s.chipOn]} onPress={() => setMode('funny')}>
+                    <Text style={s.chipText}>😎 Zarafatcıl</Text>
+                  </TouchableOpacity>
+                  <TouchableOpacity style={[s.chip, profile.mode === 'serious' && s.chipOn]} onPress={() => setMode('serious')}>
+                    <Text style={s.chipText}>🎯 Ciddi</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={s.chipRow}>
+                  <TouchableOpacity style={s.chip} onPress={() => setSpeak((v) => !v)}>
+                    <Text style={s.chipText}>{speak ? '🔊 Səs açıq' : '🔇 Səs bağlı'}</Text>
+                  </TouchableOpacity>
+                </View>
+                <View style={s.chipRow}>
+                  <T
