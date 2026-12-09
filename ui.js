@@ -1,115 +1,51 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Platform, Animated, Easing } from 'react-native';
+import { View, Animated, Easing, Dimensions } from 'react-native';
 
 export const C = {
-  bg: '#070D1B',
-  panel: '#0B1427',
-  card: '#172440',
-  orb: '#102B49',
-  cyan: '#57E7F2',
-  blue: '#168BFF',
-  text: '#F4F7FF',
-  muted: '#A5B3CC',
-  line: '#243653',
+  bg: '#0B0B12',
+  card: '#F6F7FC',
+  text: '#151826',
+  muted: '#8B90A5',
+  cyan: '#6D5DF6',
+  line: '#E6E8F2',
 };
 
-export const SERIF = Platform.select({ ios: 'Georgia', android: 'serif', default: 'serif' });
-export const DRAWER_W = 300;
+export const DRAWER_W = Math.min(Dimensions.get('window').width * 0.82, 340);
 
-// ---------- Animasiyalı səs kürəsi ----------
-export function VoiceOrb({ size = 150, active = false }) {
-  const rings = useRef([0, 1, 2].map(() => new Animated.Value(0))).current;
-  const bars = useRef([0, 1, 2, 3, 4].map(() => new Animated.Value(0.3))).current;
-  const breathe = useRef(new Animated.Value(0)).current;
-
+export function VoiceOrb({ size = 120, active }) {
+  const p = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    const anims = [];
-    const ringDur = active ? 1500 : 2700;
-    rings.forEach((v, i) => {
-      v.setValue(0);
-      const a = Animated.sequence([
-        Animated.delay((ringDur / 3) * i),
-        Animated.loop(
-          Animated.timing(v, {
-            toValue: 1, duration: ringDur,
-            easing: Easing.out(Easing.quad), useNativeDriver: true,
-          })
-        ),
-      ]);
-      a.start();
-      anims.push(a);
-    });
-    const base = [420, 560, 380, 620, 480];
-    bars.forEach((v, i) => {
-      const d = active ? base[i] * 0.55 : base[i];
-      const a = Animated.loop(
-        Animated.sequence([
-          Animated.timing(v, { toValue: 1, duration: d, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-          Animated.timing(v, { toValue: 0.25, duration: d, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        ])
-      );
-      a.start();
-      anims.push(a);
-    });
-    const b = Animated.loop(
+    const d = active ? 600 : 1800;
+    const loop = Animated.loop(
       Animated.sequence([
-        Animated.timing(breathe, { toValue: 1, duration: active ? 700 : 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
-        Animated.timing(breathe, { toValue: 0, duration: active ? 700 : 1800, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(p, { toValue: 1, duration: d, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(p, { toValue: 0, duration: d, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
       ])
     );
-    b.start();
-    anims.push(b);
-    return () => anims.forEach((a) => a.stop());
+    loop.start();
+    return () => loop.stop();
   }, [active]);
-
+  const scale = p.interpolate({ inputRange: [0, 1], outputRange: [1, active ? 1.14 : 1.05] });
+  const r = size / 2;
   return (
-    <View style={{ width: size, height: size, marginVertical: size * 0.45, alignItems: 'center', justifyContent: 'center' }}>
-      {rings.map((v, i) => (
-        <Animated.View
-          key={i}
-          style={{
-            position: 'absolute', width: size, height: size, borderRadius: size / 2,
-            borderWidth: 1.5, borderColor: C.cyan,
-            opacity: v.interpolate({ inputRange: [0, 1], outputRange: [0.55, 0] }),
-            transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [1, 1.9] }) }],
-          }}
-        />
-      ))}
-      <Animated.View
-        style={{
-          width: size, height: size, borderRadius: size / 2, backgroundColor: C.orb,
-          borderWidth: 1.5, borderColor: C.cyan, alignItems: 'center', justifyContent: 'center',
-          flexDirection: 'row',
-          transform: [{ scale: breathe.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] }) }],
-        }}
-      >
-        {bars.map((v, i) => (
-          <Animated.View
-            key={i}
-            style={{
-              width: size * 0.045, height: size * 0.36, borderRadius: size * 0.025,
-              marginHorizontal: size * 0.022, backgroundColor: C.cyan,
-              transform: [{ scaleY: v }],
-            }}
-          />
-        ))}
-      </Animated.View>
-    </View>
+    <Animated.View
+      style={{ width: size, height: size, borderRadius: r, overflow: 'hidden', backgroundColor: '#8B7CFF', transform: [{ scale }] }}
+    >
+      <View style={{ position: 'absolute', left: size * 0.28, top: size * 0.34, width: size * 0.8, height: size * 0.7, borderRadius: size * 0.4, backgroundColor: '#E879F9', opacity: 0.75 }} />
+      <View style={{ position: 'absolute', left: -size * 0.1, top: -size * 0.1, width: size * 0.65, height: size * 0.65, borderRadius: size * 0.33, backgroundColor: '#7DD3FC', opacity: 0.6 }} />
+      <View style={{ position: 'absolute', left: size * 0.2, top: size * 0.14, width: size * 0.3, height: size * 0.18, borderRadius: size * 0.1, backgroundColor: '#fff', opacity: 0.45 }} />
+    </Animated.View>
   );
 }
 
-// ---------- Yumşaq görünmə ----------
 export function FadeIn({ children, delay = 0, style }) {
   const v = useRef(new Animated.Value(0)).current;
   useEffect(() => {
-    Animated.timing(v, { toValue: 1, duration: 520, delay, easing: Easing.out(Easing.cubic), useNativeDriver: true }).start();
+    Animated.timing(v, { toValue: 1, duration: 500, delay, useNativeDriver: true }).start();
   }, []);
   return (
     <Animated.View
-      style={[style, {
-        opacity: v,
-        transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [18, 0] }) }],
-      }]}
+      style={[style, { opacity: v, transform: [{ translateY: v.interpolate({ inputRange: [0, 1], outputRange: [14, 0] }) }] }]}
     >
       {children}
     </Animated.View>
@@ -123,14 +59,57 @@ export function Pop({ children, style }) {
   }, []);
   return (
     <Animated.View
-      style={[style, {
-        opacity: v,
-        transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.96, 1] }) }],
-      }]}
+      style={[style, { opacity: v, transform: [{ scale: v.interpolate({ inputRange: [0, 1], outputRange: [0.92, 1] }) }] }]}
     >
       {children}
     </Animated.View>
   );
 }
 
+function Glow({ size, color, drift, style }) {
+  const v = useRef(new Animated.Value(0)).current;
+  useEffect(() => {
+    const l = Animated.loop(
+      Animated.sequence([
+        Animated.timing(v, { toValue: 1, duration: drift, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+        Animated.timing(v, { toValue: 0, duration: drift, easing: Easing.inOut(Easing.sin), useNativeDriver: true }),
+      ])
+    );
+    l.start();
+    return () => l.stop();
+  }, []);
+  const rings = [1, 0.82, 0.64, 0.46, 0.3];
+  return (
+    <Animated.View
+      pointerEvents="none"
+      style={[
+        {
+          position: 'absolute', width: size, height: size, alignItems: 'center', justifyContent: 'center',
+          transform: [
+            { translateX: v.interpolate({ inputRange: [0, 1], outputRange: [-20, 20] }) },
+            { translateY: v.interpolate({ inputRange: [0, 1], outputRange: [10, -10] }) },
+          ],
+        },
+        style,
+      ]}
+    >
+      {rings.map((k, i) => (
+        <View
+          key={i}
+          style={{ position: 'absolute', width: size * k, height: size * k, borderRadius: (size * k) / 2, backgroundColor: color, opacity: 0.1 }}
+        />
+      ))}
+    </Animated.View>
+  );
+}
+
+export function Aurora() {
+  return (
+    <View pointerEvents="none" style={{ position: 'absolute', left: 0, right: 0, top: 0, bottom: 0, overflow: 'hidden' }}>
+      <Glow size={380} color="#5EEAD4" drift={7000} style={{ top: -120, left: -140 }} />
+      <Glow size={360} color="#A78BFA" drift={9000} style={{ top: 220, right: -160 }} />
+      <Glow size={320} color="#F9A8D4" drift={8000} style={{ bottom: -100, left: -60 }} />
+    </View>
+  );
+                                             }
       
