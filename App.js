@@ -166,6 +166,7 @@ export default function App() {
   const [drawer, setDrawer] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [noteCount, setNoteCount] = useState(0);
+  const [plusMenu, setPlusMenu] = useState(false);
   const aiRef = useRef(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -251,9 +252,20 @@ export default function App() {
     }
   }
 
-  async function pickPhoto() {
+  async function pickPhoto(fromCamera) {
+    setPlusMenu(false);
     try {
-      const r = await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
+      let r;
+      if (fromCamera) {
+        const perm = await ImagePicker.requestCameraPermissionsAsync();
+        if (!perm.granted) {
+          setMessages((m) => [...m, { id: Date.now() + 'c', role: 'assistant', text: 'Kamera icazəsi verilmədi. Telefon ayarlarından Aze AI üçün kameranı aç.' }]);
+          return;
+        }
+        r = await ImagePicker.launchCameraAsync({ quality: 0.8 });
+      } else {
+        r = await ImagePicker.launchImageLibraryAsync({ quality: 0.8 });
+      }
       if (!r.canceled) setPhoto(r.assets[0].uri);
     } catch (e) {}
   }
@@ -498,9 +510,19 @@ export default function App() {
               Foto ölçüsü: {SIZES[sizeIdx]} ({SIZE_NAMES[SIZES[sizeIdx]]})
             </Text>
           </TouchableOpacity>
+          {plusMenu && (
+            <View style={s.plusMenu}>
+              <TouchableOpacity style={s.plusItem} onPress={() => pickPhoto(true)}>
+                <Text style={s.plusItemText}>📷  Şəkil çək</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={s.plusItem} onPress={() => pickPhoto(false)}>
+                <Text style={s.plusItemText}>🖼  Qalereyadan seç</Text>
+              </TouchableOpacity>
+            </View>
+          )}
           <View style={s.composer}>
-            <TouchableOpacity style={s.iconBtn} onPress={pickPhoto}>
-              <Text style={s.hIcon}>🖼</Text>
+            <TouchableOpacity style={s.plusBtn} onPress={() => setPlusMenu((v) => !v)}>
+              <Text style={[s.plusIcon, plusMenu && { transform: [{ rotate: '45deg' }] }]}>+</Text>
             </TouchableOpacity>
             <TextInput
               ref={inputRef}
@@ -560,25 +582,4 @@ export default function App() {
                   </TouchableOpacity>
                   <TouchableOpacity style={s.delBtn} onPress={() => deleteChat(c.id)}>
                     <Text style={s.delText}>✕</Text>
-                  </TouchableOpacity>
-                </View>
-              ))}
-            </ScrollView>
-
-            {showSettings && (
-              <View style={s.settings}>
-                <View style={s.chipRow}>
-                  <TouchableOpacity style={[s.chip, profile.mode === 'funny' && s.chipOn]} onPress={() => setMode('funny')}>
-                    <Text style={s.chipText}>😎 Zarafatcıl</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[s.chip, profile.mode === 'serious' && s.chipOn]} onPress={() => setMode('serious')}>
-                    <Text style={s.chipText}>🎯 Ciddi</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={s.chipRow}>
-                  <TouchableOpacity style={s.chip} onPress={() => setSpeak((v) => !v)}>
-                    <Text style={s.chipText}>{speak ? '🔊 Səs açıq' : '🔇 Səs bağlı'}</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={s.chipRow}>
-                  <T
+              
