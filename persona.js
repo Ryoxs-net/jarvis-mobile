@@ -67,6 +67,76 @@ export async function learnNote(text) {
   return 'Yadda saxladım ✅ Bundan sonra bütün söhbətlərdə bilirəm.';
 }
 
+// ---------- Mövzu axtarışı: öyrədilənlər arasında sualın cavabını tapır ----------
+const STOP = new Set([
+  'nedir', 'necə', 'nece', 'hell', 'həll', 'et', 'ver', 'mene', 'mənə', 'izah', 'haqqinda', 'haqqında',
+  'ucun', 'üçün', 'hansi', 'hansı', 'kim', 'harada', 'ile', 'ilə', 'bir', 'soyle', 'söylə', 'goster',
+  'göstər', 'yaz', 'zehmet', 'zəhmət', 'olmasa', 'var', 'yoxdur', 'edir', 'etreflı', 'etrafli', 'ətraflı',
+  'qisa', 'qısa', 'sual', 'sualı', 'cavab', 'bilirsen', 'bilirsən', 'nedi', 'neydi', 'yadda', 'saxla',
+]);
+
+function fold(t) {
+  return norm(t)
+    .replace(/ə/g, 'e').replace(/ö/g, 'o').replace(/ü/g, 'u')
+    .replace(/ç/g, 'c').replace(/ş/g, 's').replace(/ğ/g, 'g').replace(/ı/g, 'i');
+}
+
+function stems(t) {
+  const out = new Set();
+  fold(t).split(' ').forEach((w) => {
+    const x = w.replace(/[^a-z0-9]/g, '');
+    if (x.length >= 3 && !STOP.has(x)) out.add(x.slice(0, 5));
+  });
+  return out;
+}
+
+export function searchNotes(question, notes) {
+  const q = stems(question);
+  if (!q.size) return [];
+  const res = [];
+  notes.forEach((n, idx) => {
+    const text = String(n);
+    const ts = stems(text.split('\n')[0].slice(0, 80));
+    const bs = stems(text);
+    let score = 0;
+    q.forEach((s) => {
+      if (ts.has(s)) score += 2;
+      else if (bs.has(s)) score += 1;
+    });
+    if (score > 0) res.push({ idx, score, text });
+  });
+  return res.sort((a, b) => b.score - a.score);
+}
+
+// direct: yaddaşdan birbaşa cavab (modelsiz), context: modelə verilən uyğun qeydlər
+export async function answerFromNotes(question) {
+  const notes = await readJson(NOTES, []);
+  if (!notes.length) return { direct: null, context: [] };
+  const found = searchNotes(question, notes);
+  if (!found.length) return { direct: null, context: [] };
+  const best = found[0].score;
+  const words = String(question).trim().split(/\s+/).length;
+  let direct = null;
+  if (best >= 2 && words <= 8) {
+    direct =
+      '📚 Yadda saxladığım məlumat:\n\n' +
+      found.filter((f) => f.score === best).slice(0, 2).map((f) => f.text).join('\n\n———\n\n');
+  }
+  return { direct, context: found.slice(0, 3).map((f) => f.text) };
+}
+
+export async function listTopics(text) {
+  if (!/^\s*(mövzular|movzular|mövzuları göstər|movzulari goster|yaddaş|yaddas|nələri bilirsən|neleri bilirsen)\s*[?!.]*\s*$/i.test(String(text))) {
+    return null;
+  }
+  const notes = await readJson(NOTES, []);
+  if (!notes.length) return 'Hələ heç nə öyrətməmisən. Mesajın əvvəlinə və ya sonuna "yadda saxla" yaz.';
+  return (
+    'Yadda saxladığım mövzular (' + notes.length + '):\n' +
+    notes.map((n, i) => (i + 1) + '. ' + String(n).split('\n')[0].slice(0, 60)).join('\n')
+  );
+}
+
 // Yaddaş çox böyüməsin deyə ən yeni qeydlərdən başlayıb ~3000 simvol götürür
 function notesText(notes) {
   let out = '';
@@ -130,3 +200,4 @@ export function buildSystemPrompt(p, notes = []) {
     memory
   );
 }
+  
