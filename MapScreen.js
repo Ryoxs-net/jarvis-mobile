@@ -1,24 +1,55 @@
+// MapScreen.js — Aze Ai / jarvis-mobile
+// Paketlər artıq var: @maplibre/maplibre-react-native, expo-location
+// Qaranlıq 3D xəritə + oflayn yükləmə (Dünya / Bu bölgə / Hamısını sil)
+
 import React, { useEffect, useRef, useState } from 'react';
-import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
+import {
+  View,
+  Text,
+  TextInput,
+  TouchableOpacity,
+  StyleSheet,
+  Alert,
+} from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 
 MapLibreGL.setAccessToken(null);
+MapLibreGL.setConnected(true); // internet var, oflayn rejimə keçməsin
 
-const DARK_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
-const BAKU = [49.8671, 40.4093];
+// Boş bej xəritənin səbəbi çox vaxt köhnə stil/pack-dır.
+// Pulsuz qaranlıq vektor stil:
+const STYLE_URL =
+  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+
+const BAKU = [49.8671, 40.4093]; // [lng, lat]
+const PACK_WORLD = 'aze-world';
+const PACK_REGION = 'aze-region';
 
 export default function MapScreen({ onClose }) {
+  const mapRef = useRef(null);
   const cameraRef = useRef(null);
   const [is3D, setIs3D] = useState(true);
   const [coords, setCoords] = useState(null);
   const [query, setQuery] = useState('');
+  const [status, setStatus] = useState('');
+  const [packCount, setPackCount] = useState(0);
+
+  const refreshPacks = async () => {
+    try {
+      const packs = await MapLibreGL.offlineManager.getPacks();
+      setPackCount(packs ? packs.length : 0);
+    } catch (e) {
+      setPackCount(0);
+    }
+  };
 
   useEffect(() => {
+    refreshPacks();
     (async () => {
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') {
-        Alert.alert('İcazə lazımdır', 'Lokasiya icazəsi verin.');
+      const { status: perm } = await Location.requestForegroundPermissionsAsync();
+      if (perm !== 'granted') {
+        Alert.alert('İcazə lazımdır', 'Xəritə üçün lokasiya icazəsi verin.');
         return;
       }
       const pos = await Location.getCurrentPositionAsync({});
@@ -49,60 +80,182 @@ export default function MapScreen({ onClose }) {
     cameraRef.current?.setCamera({ pitch: next ? 60 : 0, animationDuration: 500 });
   };
 
+  const downloadPack = async (name, bounds, minZoom, maxZoom) => {
+    try {
+      try {
+        await MapLibreGL.offlineManager.deletePack(name); // köhnə/xarab pack varsa sil
+      } catch (e) {}
+      setStatus('Yüklənir… 0%');
+      await MapLibreGL.offlineManager.createPack(
+        { name, styleURL: STYLE_URL, bounds, minZoom, maxZoom },
+        (pack, st) => {
+          const p = Math.round(st.percentage || 0);
+          setStatus(p >= 100 ? '' : `Yüklənir… ${p}%`);
+          if (p >= 100) refreshPacks();
+        },
+        (pack, err) => {
+          setStatus('');
+          Alert.alert('Xəta', String(err?.message || err));
+        }
+      );
+    } catch (e) {
+      setStatus('');
+      Alert.alert('Xəta', String(e?.message || e));
+    }
+  };
+
+  const downloadWorld = () =>
+    downloadPack(PACK_WORLD, [[180, 85], [-180, -85]], 0, 4);
+
+  const downloadRegion = async () => {
+    const b = await mapRef.current?.getVisibleBounds(); // [[neLng,neLat],[swLng,swLat]]
+    if (!b) return;
+    downloadPack(PACK_REGION, b, 10, 15);
+  };
+
+  const deleteAll = async () => {
+    try {
+      const packs = (await MapLibreGL.offlineManager.getPacks()) || [];
+      for (const p of packs) {
+        await MapLibreGL.offlineManager.deletePack(p.name);
+      }
+      await refreshPacks();
+      Alert.alert('Hazır', 'Bütün oflayn xəritələr silindi.');
+    } catch (e) {
+      Alert.alert('Xəta', String(e?.message || e));
+    }
+  };
+
   return (
-    <View style={s.container}>
+    <View style={styles.container}>
       <MapLibreGL.MapView
+        ref={mapRef}
         style={StyleSheet.absoluteFill}
-        mapStyle={DARK_STYLE}
+        mapStyle={STYLE_URL}
         logoEnabled={false}
         attributionEnabled={false}
+        onDidFailLoadingMap={() =>
+          setStatus('Xəritə yüklənmədi (internet/stil xətası)')
+        }
       >
         <MapLibreGL.Camera
           ref={cameraRef}
           defaultSettings={{ centerCoordinate: BAKU, zoomLevel: 15, pitch: 60 }}
         />
+
+        {/* 3D binalar (CARTO stilindəki "carto" mənbəyi) */}
+        <MapLibreGL.FillExtrusionLayer
+          id="aze-3d-buildings"
+          sourceID="carto"
+          sourceLayerID="building"
+          minZoomLevel={14}
+          style={{
+            fillExtrusionColor: '#2b3340',
+            fillExtrusionOpacity: 0.9,
+            fillExtrusionHeight: ['coalesce', ['get', 'render_height'], 12],
+            fillExtrusionBase: ['coalesce', ['get', 'render_min_height'], 0],
+          }}
+        />
+
         <MapLibreGL.UserLocation visible showsUserHeadingIndicator />
       </MapLibreGL.MapView>
 
-      <TouchableOpacity style={[s.round, { left: 16, top: 48 }]} onPress={onClose}>
-        <Text style={s.rt}>✕</Text>
+      {/* Yuxarı düymələr */}
+      <TouchableOpacity style={[styles.round, { left: 16, top: 48 }]} onPress={onClose}>
+        <Text style={styles.roundText}>✕</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={[s.round, { right: 80, top: 48 }]} onPress={toggle3D}>
-        <Text style={s.rt}>{is3D ? '3D' : '2D'}</Text>
+      <TouchableOpacity style={[styles.round, { right: 80, top: 48 }]} onPress={toggle3D}>
+        <Text style={styles.roundText}>{is3D ? '3D' : '2D'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={[s.round, { right: 16, top: 48 }]} onPress={goToMe}>
-        <Text style={s.rt}>◎</Text>
+      <TouchableOpacity style={[styles.round, { right: 16, top: 48 }]} onPress={goToMe}>
+        <Text style={styles.roundText}>◎</Text>
       </TouchableOpacity>
 
-      <View style={s.sheet}>
+      {/* Aşağı panel */}
+      <View style={styles.sheet}>
         <TextInput
-          style={s.search}
+          style={styles.search}
           placeholder="Axtar"
           placeholderTextColor="#888"
           value={query}
           onChangeText={setQuery}
         />
-        <View style={s.chips}>
-          <Text style={s.chip}>🏠 Ev</Text>
-          <Text style={s.chip}>💼 İş yeri</Text>
+
+        <View style={styles.row}>
+          <TouchableOpacity style={styles.cyan} onPress={downloadWorld}>
+            <Text style={styles.cyanText}>🌍 Dünya</Text>
+          </TouchableOpacity>
+          <TouchableOpacity style={styles.cyan} onPress={downloadRegion}>
+            <Text style={styles.cyanText}>⬇ Bu bölgə</Text>
+          </TouchableOpacity>
+        </View>
+
+        <View style={[styles.row, { alignItems: 'center', marginTop: 10 }]}>
+          <Text style={styles.info}>
+            {status ||
+              (packCount > 0
+                ? `✅ ${packCount} oflayn xəritə hazırdır`
+                : 'Oflayn xəritə yoxdur')}
+          </Text>
+          {packCount > 0 && (
+            <TouchableOpacity style={styles.del} onPress={deleteAll}>
+              <Text style={styles.delText}>🗑 Hamısını sil</Text>
+            </TouchableOpacity>
+          )}
         </View>
       </View>
     </View>
   );
 }
 
-const s = StyleSheet.create({
+const styles = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#14181f' },
   round: {
-    position: 'absolute', width: 48, height: 48, borderRadius: 24,
-    backgroundColor: '#222428', alignItems: 'center', justifyContent: 'center', elevation: 4,
+    position: 'absolute',
+    width: 48,
+    height: 48,
+    borderRadius: 24,
+    backgroundColor: '#222428',
+    alignItems: 'center',
+    justifyContent: 'center',
+    elevation: 4,
   },
-  rt: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  roundText: { color: '#fff', fontSize: 16, fontWeight: '700' },
   sheet: {
-    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#1d1f23',
-    borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16,
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    bottom: 0,
+    backgroundColor: '#1d1f23',
+    borderTopLeftRadius: 20,
+    borderTopRightRadius: 20,
+    padding: 16,
+    paddingBottom: 28,
   },
-  search: { backgroundColor: '#2c2e33', color: '#fff', borderRadius: 14, paddingHorizontal: 16, height: 46 },
-  chips: { flexDirection: 'row', gap: 10, marginTop: 12 },
-  chip: {
-    color: '#fff', backgroundColor: '#2c2e33',
+  search: {
+    backgroundColor: '#2c2e33',
+    color: '#fff',
+    borderRadius: 14,
+    paddingHorizontal: 16,
+    height: 46,
+    marginBottom: 12,
+  },
+  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
+  cyan: {
+    flex: 1,
+    backgroundColor: '#22d3ee',
+    borderRadius: 14,
+    paddingVertical: 14,
+    alignItems: 'center',
+  },
+  cyanText: { color: '#001018', fontWeight: '700', fontSize: 16 },
+  info: { color: '#ddd', flex: 1 },
+  del: {
+    backgroundColor: '#2c2e33',
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    borderRadius: 12,
+  },
+  delText: { color: '#fff', fontWeight: '600' },
+});
+        
