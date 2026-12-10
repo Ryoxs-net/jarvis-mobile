@@ -10,6 +10,7 @@ import {
   TouchableOpacity,
   StyleSheet,
   Alert,
+  Modal,
 } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
@@ -127,6 +128,12 @@ export default function MapScreen({ onClose }) {
   };
 
   return (
+    <Modal
+      visible
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
     <View style={styles.container}>
       <MapLibreGL.MapView
         ref={mapRef}
@@ -205,6 +212,7 @@ export default function MapScreen({ onClose }) {
         </View>
       </View>
     </View>
+    </Modal>
   );
 }
 
@@ -258,4 +266,4 @@ const styles = StyleSheet.create({
   },
   delText: { color: '#fff', fontWeight: '600' },
 });
-        
+      
