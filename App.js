@@ -16,6 +16,7 @@ import {
 } from './persona';
 import { findFacts } from './bilik';
 import { solveGeometry } from './geo';
+import { handleCommand } from './commands';
 import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 import { C, VoiceOrb, FadeIn, Pop, DRAWER_W, Aurora } from './ui';
 import { s } from './styles';
@@ -183,8 +184,14 @@ export default function App() {
           : [...m, { id: aiId, role: 'assistant', text: t }];
       });
 
-    // 1) Modelsiz cavablar: yadda saxla, salam, saat, tarix, hesablama, öyrədilən zarafatlar
+    // 1) Modelsiz cavablar: alarm, xatırladıcı, yadda saxla, salam, saat, tarix, hesablama, öyrədilən zarafatlar
     if (!img) {
+      const cmd = await handleCommand(text);
+      if (cmd) {
+        show(cmd);
+        say(cmd);
+        return;
+      }
       const learned = await learnNote(text);
       if (learned) {
         setNoteCount((await loadNotes()).length);
@@ -527,5 +534,5 @@ export default function App() {
       )}
     </SafeAreaView>
   );
-  }
-             
+    }
+    
