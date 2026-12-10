@@ -8,6 +8,7 @@ import {
   StyleSheet,
   PermissionsAndroid,
   Platform,
+  Modal,
 } from 'react-native';
 import * as MLmod from '@maplibre/maplibre-react-native';
 
@@ -36,7 +37,22 @@ const PACKS = [
   },
 ];
 
-export default function MapScreen({ onClose }) {
+// App.js: <MapScreen visible={showMap} onClose={...} />
+export default function MapScreen({ visible, onClose }) {
+  if (!visible) return null;
+  return (
+    <Modal
+      visible
+      animationType="slide"
+      statusBarTranslucent
+      onRequestClose={onClose}
+    >
+      <MapInner onClose={onClose} />
+    </Modal>
+  );
+}
+
+function MapInner({ onClose }) {
   const cameraRef = useRef(null);
   const [is3D, setIs3D] = useState(true);
   const [follow, setFollow] = useState(false);
@@ -232,4 +248,4 @@ const s = StyleSheet.create({
   pct: { color: CYAN, fontSize: 14 },
   err: { color: '#f87171', marginTop: 8, fontSize: 12 },
 });
-        
+            
