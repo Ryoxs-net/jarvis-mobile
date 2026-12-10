@@ -27,7 +27,13 @@ const BAKU = [49.8671, 40.4093]; // [lng, lat]
 const PACK_WORLD = 'aze-world';
 const PACK_REGION = 'aze-region';
 
-export default function MapScreen({ onClose }) {
+// App.js bunu <MapScreen visible={showMap} onClose={...} /> kimi çağırır
+export default function MapScreen({ visible, onClose }) {
+  if (!visible) return null;
+  return <MapInner onClose={onClose} />;
+}
+
+function MapInner({ onClose }) {
   const mapRef = useRef(null);
   const cameraRef = useRef(null);
   const [is3D, setIs3D] = useState(true);
@@ -141,6 +147,14 @@ export default function MapScreen({ onClose }) {
         mapStyle={STYLE_URL}
         logoEnabled={false}
         attributionEnabled={false}
+        onDidFinishLoadingMap={() => {
+          cameraRef.current?.setCamera({
+            centerCoordinate: coords || BAKU,
+            zoomLevel: 17,
+            pitch: 60,
+            animationDuration: 800,
+          });
+        }}
         onDidFailLoadingMap={() =>
           setStatus('Xəritə yüklənmədi (internet/stil xətası)')
         }
@@ -266,4 +280,4 @@ const styles = StyleSheet.create({
   },
   delText: { color: '#fff', fontWeight: '600' },
 });
-      
+              
