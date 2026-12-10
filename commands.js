@@ -154,18 +154,18 @@ function parseDay(d, now) {
 }
 
 async function ensureNotif() {
-  let { status } = await Notifications.getPermissionsAsync();
-  if (status !== 'granted') {
-    ({ status } = await Notifications.requestPermissionsAsync());
-  }
-  if (status !== 'granted') return false;
+  // Android 13+: icazə pəncərəsi üçün əvvəlcə kanal yaradılmalıdır
   await Notifications.setNotificationChannelAsync('reminders', {
     name: 'Xatırlatmalar',
     importance: Notifications.AndroidImportance.MAX,
     sound: 'default',
     vibrationPattern: [0, 400, 200, 400],
   });
-  return true;
+  let { status } = await Notifications.getPermissionsAsync();
+  if (status !== 'granted') {
+    ({ status } = await Notifications.requestPermissionsAsync());
+  }
+  return status === 'granted';
 }
 
 // Bildiriş mətnini təmizləyir: "yarın 15:00 su içməyi hatırlat" -> "su içməyi"
@@ -310,5 +310,5 @@ export async function handleCommand(text) {
   }
 
   return null;
-}
-  
+        }
+      
