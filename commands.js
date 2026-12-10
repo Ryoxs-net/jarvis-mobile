@@ -310,5 +310,5 @@ export async function handleCommand(text) {
   }
 
   return null;
-        }
-      
+}
+  
