@@ -1,391 +1,235 @@
-// MapScreen.js — Aze Ai / jarvis-mobile
-// Paketlər artıq var: @maplibre/maplibre-react-native, expo-location
-// Qaranlıq 3D xəritə + oflayn yükləmə (Dünya / Bu bölgə / Hamısını sil)
-
+// MapScreen.js - Jarvis 3D xəritə (offline paketli)
+// Kitabxana: @maplibre/maplibre-react-native ^10 (Expo SDK 52 ilə uyğun)
 import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
-  TextInput,
   TouchableOpacity,
   StyleSheet,
-  Alert,
-  Modal,
+  PermissionsAndroid,
+  Platform,
 } from 'react-native';
-import MapLibreGL from '@maplibre/maplibre-react-native';
-import * as Location from 'expo-location';
+import * as MLmod from '@maplibre/maplibre-react-native';
 
-MapLibreGL.setAccessToken(null);
-MapLibreGL.setConnected(true); // internet var, oflayn rejimə keçməsin
+const ML = MLmod.default || MLmod;
+const { MapView, Camera, UserLocation } = ML;
+const offline = ML.offlineManager || ML.OfflineManager;
 
-// Boş bej xəritənin səbəbi çox vaxt köhnə stil/pack-dır.
-// Pulsuz qaranlıq vektor stil:
-const STYLE_URL =
-  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+// Pulsuz, açarsız vektor xəritə (3D binalar daxildir)
+const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 
-const BAKU = [49.8671, 40.4093]; // [lng, lat]
-const PACK_WORLD = 'aze-world';
-const PACK_REGION = 'aze-region';
+// bounds: [[şimal-şərq lng, lat], [cənub-qərb lng, lat]]
+const PACKS = [
+  {
+    name: 'aze-umumi',
+    title: 'Azərbaycan (az detallı)',
+    bounds: [[50.9, 41.95], [44.7, 38.3]],
+    minZoom: 0,
+    maxZoom: 10,
+  },
+  {
+    name: 'baki-3d',
+    title: 'Bakı (3D binalar)',
+    bounds: [[50.25, 40.55], [49.55, 40.2]],
+    minZoom: 11,
+    maxZoom: 15,
+  },
+];
 
-// App.js bunu <MapScreen visible={showMap} onClose={...} /> kimi çağırır
-export default function MapScreen({ visible, onClose }) {
-  if (!visible) return null;
-  return <MapInner onClose={onClose} />;
-}
-
-function MapInner({ onClose }) {
-  const mapRef = useRef(null);
+export default function MapScreen({ onClose }) {
   const cameraRef = useRef(null);
   const [is3D, setIs3D] = useState(true);
-  const [coords, setCoords] = useState(null);
-  const [query, setQuery] = useState('');
-  const [status, setStatus] = useState('');
-  const [packCount, setPackCount] = useState(0);
-
-  const refreshPacks = async () => {
-    try {
-      const packs = await MapLibreGL.offlineManager.getPacks();
-      setPackCount(packs ? packs.length : 0);
-    } catch (e) {
-      setPackCount(0);
-    }
-  };
+  const [follow, setFollow] = useState(false);
+  const [downloaded, setDownloaded] = useState({}); // name -> true
+  const [progress, setProgress] = useState({}); // name -> 0..100
+  const [msg, setMsg] = useState('');
 
   useEffect(() => {
-    refreshPacks();
     (async () => {
-      const { status: perm } = await Location.requestForegroundPermissionsAsync();
-      if (perm !== 'granted') {
-        Alert.alert('İcazə lazımdır', 'Xəritə üçün lokasiya icazəsi verin.');
-        return;
+      if (Platform.OS === 'android') {
+        try {
+          await PermissionsAndroid.request(
+            PermissionsAndroid.PERMISSIONS.ACCESS_FINE_LOCATION
+          );
+        } catch (e) {}
       }
-      const pos = await Location.getCurrentPositionAsync({});
-      const c = [pos.coords.longitude, pos.coords.latitude];
-      setCoords(c);
-      cameraRef.current?.setCamera({
-        centerCoordinate: c,
-        zoomLevel: 17,
-        pitch: 60,
-        animationDuration: 1000,
-      });
+      try {
+        offline.setTileCountLimit(200000);
+        const packs = await offline.getPacks();
+        const d = {};
+        (packs || []).forEach((p) => {
+          const n = p?.name || p?.metadata?.name;
+          if (n) d[n] = true;
+        });
+        setDownloaded(d);
+      } catch (e) {
+        setMsg('Offline paketləri oxumaq olmadı: ' + String(e?.message || e));
+      }
     })();
   }, []);
 
-  const goToMe = () => {
-    if (!coords) return;
-    cameraRef.current?.setCamera({
-      centerCoordinate: coords,
-      zoomLevel: 17,
-      pitch: is3D ? 60 : 0,
-      animationDuration: 600,
-    });
-  };
-
-  const toggle3D = () => {
-    const next = !is3D;
-    setIs3D(next);
-    cameraRef.current?.setCamera({ pitch: next ? 60 : 0, animationDuration: 500 });
-  };
-
-  const downloadPack = async (name, bounds, minZoom, maxZoom) => {
+  const downloadPack = async (pack) => {
+    setMsg('');
     try {
-      try {
-        await MapLibreGL.offlineManager.deletePack(name); // köhnə/xarab pack varsa sil
-      } catch (e) {}
-      setStatus('Yüklənir… 0%');
-      await MapLibreGL.offlineManager.createPack(
-        { name, styleURL: STYLE_URL, bounds, minZoom, maxZoom },
-        (pack, st) => {
-          const p = Math.round(st.percentage || 0);
-          setStatus(p >= 100 ? '' : `Yüklənir… ${p}%`);
-          if (p >= 100) refreshPacks();
+      setProgress((p) => ({ ...p, [pack.name]: 0 }));
+      await offline.createPack(
+        {
+          name: pack.name,
+          styleURL: STYLE_URL,
+          minZoom: pack.minZoom,
+          maxZoom: pack.maxZoom,
+          bounds: pack.bounds,
         },
-        (pack, err) => {
-          setStatus('');
-          Alert.alert('Xəta', String(err?.message || err));
+        (region, status) => {
+          const pct = Math.round(status?.percentage || 0);
+          setProgress((p) => ({ ...p, [pack.name]: pct }));
+          if (pct >= 100) {
+            setDownloaded((d) => ({ ...d, [pack.name]: true }));
+          }
+        },
+        (region, err) => {
+          setMsg('Yükləmə xətası: ' + String(err?.message || err));
         }
       );
     } catch (e) {
-      setStatus('');
-      Alert.alert('Xəta', String(e?.message || e));
+      setMsg('Yükləmə xətası: ' + String(e?.message || e));
     }
   };
 
-  const downloadWorld = () =>
-    downloadPack(PACK_WORLD, [[180, 85], [-180, -85]], 0, 4);
-
-  const downloadRegion = async () => {
-    const b = await mapRef.current?.getVisibleBounds(); // [[neLng,neLat],[swLng,swLat]]
-    if (!b) return;
-    downloadPack(PACK_REGION, b, 10, 15);
-  };
-
-  const deleteAll = async () => {
+  const deletePack = async (pack) => {
     try {
-      const packs = (await MapLibreGL.offlineManager.getPacks()) || [];
-      for (const p of packs) {
-        await MapLibreGL.offlineManager.deletePack(p.name);
-      }
-      await refreshPacks();
-      Alert.alert('Hazır', 'Bütün oflayn xəritələr silindi.');
+      await offline.deletePack(pack.name);
+      setDownloaded((d) => {
+        const n = { ...d };
+        delete n[pack.name];
+        return n;
+      });
+      setProgress((p) => ({ ...p, [pack.name]: undefined }));
     } catch (e) {
-      Alert.alert('Xəta', String(e?.message || e));
+      setMsg('Silmək olmadı: ' + String(e?.message || e));
     }
   };
 
   return (
-    <Modal
-      visible
-      animationType="slide"
-      statusBarTranslucent
-      onRequestClose={onClose}
-    >
-    <View style={styles.container}>
-      <MapLibreGL.MapView
-        ref={mapRef}
-        style={StyleSheet.absoluteFill}
-        mapStyle={STYLE_URL}
+    <View style={s.root}>
+      <MapView
+        style={s.map}
+        styleURL={STYLE_URL}
         logoEnabled={false}
-        attributionEnabled={false}
-        onDidFinishLoadingMap={() => {
-          cameraRef.current?.setCamera({
-            centerCoordinate: coords || BAKU,
-            zoomLevel: 17,
-            pitch: 60,
-            animationDuration: 800,
-          });
-        }}
-        onDidFailLoadingMap={() =>
-          setStatus('Xəritə yüklənmədi (internet/stil xətası)')
-        }
+        attributionEnabled={true}
+        compassEnabled={true}
+        pitchEnabled={true}
+        rotateEnabled={true}
       >
-        <MapLibreGL.Camera
+        <Camera
           ref={cameraRef}
-          defaultSettings={{ centerCoordinate: BAKU, zoomLevel: 15, pitch: 60 }}
+          zoomLevel={follow ? 16 : 11}
+          pitch={is3D ? 60 : 0}
+          centerCoordinate={follow ? undefined : [49.8671, 40.4093]}
+          followUserLocation={follow}
+          followUserMode="normal"
+          followZoomLevel={16}
+          followPitch={is3D ? 60 : 0}
+          animationDuration={800}
         />
+        <UserLocation visible={true} showsUserHeadingIndicator={true} />
+      </MapView>
 
-        {/* Yaşıl sahələr: otlaq, meşə */}
-        <MapLibreGL.FillLayer
-          id="aze-green-land"
-          sourceID="carto"
-          sourceLayerID="landcover"
-          aboveLayerID="landuse"
-          minZoomLevel={6}
-          filter={['match', ['get', 'class'], ['grass', 'wood', 'forest', 'farmland'], true, false]}
-          style={{ fillColor: '#1f5a30', fillOpacity: 0.75 }}
-        />
-        {/* Yaşıl sahələr: parklar, bağlar */}
-        <MapLibreGL.FillLayer
-          id="aze-green-park"
-          sourceID="carto"
-          sourceLayerID="park"
-          aboveLayerID="landuse"
-          minZoomLevel={8}
-          style={{ fillColor: '#24703a', fillOpacity: 0.85 }}
-        />
-        <MapLibreGL.FillLayer
-          id="aze-green-garden"
-          sourceID="carto"
-          sourceLayerID="landuse"
-          aboveLayerID="landuse"
-          minZoomLevel={12}
-          filter={['match', ['get', 'class'], ['garden', 'playground', 'pitch', 'recreation_ground'], true, false]}
-          style={{ fillColor: '#1f5a30', fillOpacity: 0.7 }}
-        />
-        {/* Yaşıl yerlərin adları */}
-        <MapLibreGL.SymbolLayer
-          id="aze-park-names"
-          sourceID="carto"
-          sourceLayerID="park"
-          minZoomLevel={13}
-          filter={['has', 'name']}
-          style={{
-            textField: ['get', 'name'],
-            textFont: ['Montserrat Regular'],
-            textSize: 12,
-            textColor: '#9be3ab',
-            textHaloColor: '#0b1a10',
-            textHaloWidth: 1.5,
-            textMaxWidth: 8,
-          }}
-        />
+      {/* Üst panel */}
+      <View style={s.top}>
+        <TouchableOpacity style={s.chip} onPress={onClose}>
+          <Text style={s.chipText}>← Geri</Text>
+        </TouchableOpacity>
+        <TouchableOpacity style={s.chip} onPress={() => setIs3D((v) => !v)}>
+          <Text style={s.chipText}>{is3D ? '3D açıq' : '3D bağlı'}</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[s.chip, follow && s.chipOn]}
+          onPress={() => setFollow((v) => !v)}
+        >
+          <Text style={s.chipText}>{follow ? 'Məni izlə ✓' : 'Mənim yerim'}</Text>
+        </TouchableOpacity>
+      </View>
 
-        {/* 3D binalar (CARTO stilindəki "carto" mənbəyi) */}
-        <MapLibreGL.FillExtrusionLayer
-          id="aze-3d-buildings"
-          sourceID="carto"
-          sourceLayerID="building"
-          minZoomLevel={13}
-          style={{
-            fillExtrusionColor: '#3a4352',
-            fillExtrusionVerticalGradient: true,
-            fillExtrusionOpacity: 0.9,
-            fillExtrusionHeight: ['coalesce', ['get', 'render_height'], 12],
-            fillExtrusionBase: ['coalesce', ['get', 'render_min_height'], 0],
-          }}
-        />
-
-        {/* Bütün yerlərin nöqtələri və adları: mağaza, restoran, poliklinika, məktəb və s. */}
-        <MapLibreGL.CircleLayer
-          id="aze-poi-dots"
-          sourceID="carto"
-          sourceLayerID="poi"
-          minZoomLevel={15}
-          filter={['has', 'name']}
-          style={{
-            circleRadius: 4,
-            circleStrokeWidth: 1,
-            circleStrokeColor: '#0e0e0e',
-            circleColor: [
-              'match',
-              ['get', 'class'],
-              ['restaurant', 'fast_food', 'cafe', 'bar', 'food_court', 'ice_cream'], '#f59e0b',
-              ['hospital', 'pharmacy', 'doctor', 'dentist', 'clinic'], '#ef4444',
-              ['school', 'college', 'university', 'kindergarten', 'library'], '#a78bfa',
-              ['grocery', 'shop', 'clothing_store', 'convenience', 'marketplace'], '#22d3ee',
-              ['bank', 'atm'], '#34d399',
-              ['park', 'garden', 'playground'], '#4ade80',
-              '#94a3b8',
-            ],
-          }}
-        />
-        <MapLibreGL.SymbolLayer
-          id="aze-poi-names"
-          sourceID="carto"
-          sourceLayerID="poi"
-          minZoomLevel={15}
-          filter={['has', 'name']}
-          style={{
-            textField: ['get', 'name'],
-            textFont: ['Montserrat Regular'],
-            textSize: 11,
-            textColor: '#f1f5f9',
-            textHaloColor: '#0e0e0e',
-            textHaloWidth: 1.5,
-            textAnchor: 'top',
-            textOffset: [0, 0.6],
-            textMaxWidth: 7,
-            textOptional: true,
-          }}
-        />
-
-        {/* Bina nömrələri (31-35 kimi) */}
-        <MapLibreGL.SymbolLayer
-          id="aze-housenumbers"
-          sourceID="carto"
-          sourceLayerID="housenumber"
-          minZoomLevel={17}
-          filter={['has', 'housenumber']}
-          style={{
-            textField: ['get', 'housenumber'],
-            textFont: ['Montserrat Regular'],
-            textSize: 11,
-            textColor: '#94a3b8',
-            textHaloColor: '#0e0e0e',
-            textHaloWidth: 1,
-          }}
-        />
-
-        <MapLibreGL.UserLocation visible showsUserHeadingIndicator />
-      </MapLibreGL.MapView>
-
-      {/* Yuxarı düymələr */}
-      <TouchableOpacity style={[styles.round, { left: 16, top: 48 }]} onPress={onClose}>
-        <Text style={styles.roundText}>✕</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={[styles.round, { right: 80, top: 48 }]} onPress={toggle3D}>
-        <Text style={styles.roundText}>{is3D ? '3D' : '2D'}</Text>
-      </TouchableOpacity>
-      <TouchableOpacity style={[styles.round, { right: 16, top: 48 }]} onPress={goToMe}>
-        <Text style={styles.roundText}>◎</Text>
-      </TouchableOpacity>
-
-      {/* Aşağı panel */}
-      <View style={styles.sheet}>
-        <TextInput
-          style={styles.search}
-          placeholder="Axtar"
-          placeholderTextColor="#888"
-          value={query}
-          onChangeText={setQuery}
-        />
-
-        <View style={styles.row}>
-          <TouchableOpacity style={styles.cyan} onPress={downloadWorld}>
-            <Text style={styles.cyanText}>🌍 Dünya</Text>
-          </TouchableOpacity>
-          <TouchableOpacity style={styles.cyan} onPress={downloadRegion}>
-            <Text style={styles.cyanText}>⬇ Bu bölgə</Text>
-          </TouchableOpacity>
-        </View>
-
-        <View style={[styles.row, { alignItems: 'center', marginTop: 10 }]}>
-          <Text style={styles.info}>
-            {status ||
-              (packCount > 0
-                ? `✅ ${packCount} oflayn xəritə hazırdır`
-                : 'Oflayn xəritə yoxdur')}
-          </Text>
-          {packCount > 0 && (
-            <TouchableOpacity style={styles.del} onPress={deleteAll}>
-              <Text style={styles.delText}>🗑 Hamısını sil</Text>
-            </TouchableOpacity>
-          )}
-        </View>
+      {/* Alt panel: offline paketlər */}
+      <View style={s.bottom}>
+        <Text style={s.title}>Offline xəritələr</Text>
+        {PACKS.map((p) => {
+          const pct = progress[p.name];
+          const done = downloaded[p.name];
+          return (
+            <View key={p.name} style={s.row}>
+              <Text style={s.rowText}>{p.title}</Text>
+              {done ? (
+                <TouchableOpacity onPress={() => deletePack(p)}>
+                  <Text style={s.ok}>Yüklənib ✓ (sil)</Text>
+                </TouchableOpacity>
+              ) : pct !== undefined ? (
+                <Text style={s.pct}>{pct}%</Text>
+              ) : (
+                <TouchableOpacity style={s.btn} onPress={() => downloadPack(p)}>
+                  <Text style={s.btnText}>Yüklə</Text>
+                </TouchableOpacity>
+              )}
+            </View>
+          );
+        })}
+        {!!msg && <Text style={s.err}>{msg}</Text>}
       </View>
     </View>
-    </Modal>
   );
 }
 
-const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#14181f' },
-  round: {
+const NAVY = '#0a1424';
+const CYAN = '#22d3ee';
+
+const s = StyleSheet.create({
+  root: { flex: 1, backgroundColor: NAVY },
+  map: { flex: 1 },
+  top: {
     position: 'absolute',
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#222428',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
+    top: 48,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    gap: 8,
   },
-  roundText: { color: '#fff', fontSize: 16, fontWeight: '700' },
-  sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#1d1f23',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 16,
-    paddingBottom: 28,
-  },
-  search: {
-    backgroundColor: '#2c2e33',
-    color: '#fff',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    height: 46,
-    marginBottom: 12,
-  },
-  row: { flexDirection: 'row', justifyContent: 'space-between', gap: 10 },
-  cyan: {
-    flex: 1,
-    backgroundColor: '#22d3ee',
-    borderRadius: 14,
-    paddingVertical: 14,
-    alignItems: 'center',
-  },
-  cyanText: { color: '#001018', fontWeight: '700', fontSize: 16 },
-  info: { color: '#ddd', flex: 1 },
-  del: {
-    backgroundColor: '#2c2e33',
+  chip: {
+    backgroundColor: 'rgba(10,20,36,0.88)',
+    borderColor: CYAN,
+    borderWidth: 1,
+    borderRadius: 18,
+    paddingVertical: 8,
     paddingHorizontal: 14,
-    paddingVertical: 10,
-    borderRadius: 12,
   },
-  delText: { color: '#fff', fontWeight: '600' },
+  chipOn: { backgroundColor: 'rgba(34,211,238,0.25)' },
+  chipText: { color: '#e6faff', fontSize: 14 },
+  bottom: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 24,
+    backgroundColor: 'rgba(10,20,36,0.92)',
+    borderRadius: 16,
+    padding: 14,
+  },
+  title: { color: CYAN, fontSize: 15, marginBottom: 8 },
+  row: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingVertical: 6,
+  },
+  rowText: { color: '#e6faff', fontSize: 14 },
+  btn: {
+    backgroundColor: CYAN,
+    borderRadius: 12,
+    paddingVertical: 6,
+    paddingHorizontal: 14,
+  },
+  btnText: { color: NAVY, fontSize: 14 },
+  ok: { color: '#4ade80', fontSize: 13 },
+  pct: { color: CYAN, fontSize: 14 },
+  err: { color: '#f87171', marginTop: 8, fontSize: 12 },
 });
         
