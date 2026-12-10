@@ -1,30 +1,12 @@
-// MapScreen.js — Aze Ai / jarvis-mobile
-// Qaranlıq 3D xəritə + mavi lokasiya nöqtəsi (2-ci şəkildəki kimi)
-//
-// Quraşdırma:
-//   npm i @maplibre/maplibre-react-native@10 expo-location
-//   app.json -> "plugins": ["@maplibre/maplibre-react-native"]
-//   (Expo Go işləməz, GitHub-da APK build olunur - bu normaldır)
-
 import React, { useEffect, useRef, useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-} from 'react-native';
+import { View, Text, TextInput, TouchableOpacity, StyleSheet, Alert } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 
 MapLibreGL.setAccessToken(null);
 
-// Pulsuz qaranlıq vektor xəritə (API açar lazım deyil)
-const DARK_STYLE =
-  'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
-
-const BAKU = [49.8671, 40.4093]; // [lng, lat] - GPS gec gəlsə ehtiyat nöqtə
+const DARK_STYLE = 'https://basemaps.cartocdn.com/gl/dark-matter-gl-style/style.json';
+const BAKU = [49.8671, 40.4093];
 
 export default function MapScreen({ onClose }) {
   const cameraRef = useRef(null);
@@ -36,7 +18,7 @@ export default function MapScreen({ onClose }) {
     (async () => {
       const { status } = await Location.requestForegroundPermissionsAsync();
       if (status !== 'granted') {
-        Alert.alert('İcazə lazımdır', 'Xəritə üçün lokasiya icazəsi verin.');
+        Alert.alert('İcazə lazımdır', 'Lokasiya icazəsi verin.');
         return;
       }
       const pos = await Location.getCurrentPositionAsync({});
@@ -68,92 +50,59 @@ export default function MapScreen({ onClose }) {
   };
 
   return (
-    <View style={styles.container}>
+    <View style={s.container}>
       <MapLibreGL.MapView
         style={StyleSheet.absoluteFill}
         mapStyle={DARK_STYLE}
         logoEnabled={false}
         attributionEnabled={false}
-        compassEnabled
       >
         <MapLibreGL.Camera
           ref={cameraRef}
-          defaultSettings={{
-            centerCoordinate: BAKU,
-            zoomLevel: 15,
-            pitch: 60,
-          }}
+          defaultSettings={{ centerCoordinate: BAKU, zoomLevel: 15, pitch: 60 }}
         />
-        <MapLibreGL.UserLocation visible renderMode="normal" showsUserHeadingIndicator />
+        <MapLibreGL.UserLocation visible showsUserHeadingIndicator />
       </MapLibreGL.MapView>
 
-      {/* Yuxarı düymələr */}
-      <TouchableOpacity style={[styles.round, { left: 16, top: 48 }]} onPress={onClose}>
-        <Text style={styles.roundText}>✕</Text>
+      <TouchableOpacity style={[s.round, { left: 16, top: 48 }]} onPress={onClose}>
+        <Text style={s.rt}>✕</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={[styles.round, { right: 80, top: 48 }]} onPress={toggle3D}>
-        <Text style={styles.roundText}>{is3D ? '3D' : '2D'}</Text>
+      <TouchableOpacity style={[s.round, { right: 80, top: 48 }]} onPress={toggle3D}>
+        <Text style={s.rt}>{is3D ? '3D' : '2D'}</Text>
       </TouchableOpacity>
-      <TouchableOpacity style={[styles.round, { right: 16, top: 48 }]} onPress={goToMe}>
-        <Text style={styles.roundText}>◎</Text>
+      <TouchableOpacity style={[s.round, { right: 16, top: 48 }]} onPress={goToMe}>
+        <Text style={s.rt}>◎</Text>
       </TouchableOpacity>
 
-      {/* Aşağı axtarış paneli */}
-      <View style={styles.sheet}>
+      <View style={s.sheet}>
         <TextInput
-          style={styles.search}
+          style={s.search}
           placeholder="Axtar"
           placeholderTextColor="#888"
           value={query}
           onChangeText={setQuery}
         />
-        <View style={styles.chips}>
-          <Text style={styles.chip}>🏠 Ev</Text>
-          <Text style={styles.chip}>💼 İş yeri</Text>
+        <View style={s.chips}>
+          <Text style={s.chip}>🏠 Ev</Text>
+          <Text style={s.chip}>💼 İş yeri</Text>
         </View>
       </View>
     </View>
   );
 }
 
-const styles = StyleSheet.create({
+const s = StyleSheet.create({
   container: { flex: 1, backgroundColor: '#14181f' },
   round: {
-    position: 'absolute',
-    width: 48,
-    height: 48,
-    borderRadius: 24,
-    backgroundColor: '#222428',
-    alignItems: 'center',
-    justifyContent: 'center',
-    elevation: 4,
+    position: 'absolute', width: 48, height: 48, borderRadius: 24,
+    backgroundColor: '#222428', alignItems: 'center', justifyContent: 'center', elevation: 4,
   },
-  roundText: { color: '#fff', fontSize: 16, fontWeight: '700' },
+  rt: { color: '#fff', fontSize: 16, fontWeight: '700' },
   sheet: {
-    position: 'absolute',
-    left: 0,
-    right: 0,
-    bottom: 0,
-    backgroundColor: '#1d1f23',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 16,
+    position: 'absolute', left: 0, right: 0, bottom: 0, backgroundColor: '#1d1f23',
+    borderTopLeftRadius: 20, borderTopRightRadius: 20, padding: 16,
   },
-  search: {
-    backgroundColor: '#2c2e33',
-    color: '#fff',
-    borderRadius: 14,
-    paddingHorizontal: 16,
-    height: 46,
-  },
+  search: { backgroundColor: '#2c2e33', color: '#fff', borderRadius: 14, paddingHorizontal: 16, height: 46 },
   chips: { flexDirection: 'row', gap: 10, marginTop: 12 },
   chip: {
-    color: '#fff',
-    backgroundColor: '#2c2e33',
-    paddingHorizontal: 14,
-    paddingVertical: 8,
-    borderRadius: 12,
-    overflow: 'hidden',
-  },
-});
-    
+    color: '#fff', backgroundColor: '#2c2e33',
