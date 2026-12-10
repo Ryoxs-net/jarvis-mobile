@@ -164,17 +164,125 @@ function MapInner({ onClose }) {
           defaultSettings={{ centerCoordinate: BAKU, zoomLevel: 15, pitch: 60 }}
         />
 
+        {/* Yaşıl sahələr: otlaq, meşə */}
+        <MapLibreGL.FillLayer
+          id="aze-green-land"
+          sourceID="carto"
+          sourceLayerID="landcover"
+          aboveLayerID="landuse"
+          minZoomLevel={6}
+          filter={['match', ['get', 'class'], ['grass', 'wood', 'forest', 'farmland'], true, false]}
+          style={{ fillColor: '#1f5a30', fillOpacity: 0.75 }}
+        />
+        {/* Yaşıl sahələr: parklar, bağlar */}
+        <MapLibreGL.FillLayer
+          id="aze-green-park"
+          sourceID="carto"
+          sourceLayerID="park"
+          aboveLayerID="landuse"
+          minZoomLevel={8}
+          style={{ fillColor: '#24703a', fillOpacity: 0.85 }}
+        />
+        <MapLibreGL.FillLayer
+          id="aze-green-garden"
+          sourceID="carto"
+          sourceLayerID="landuse"
+          aboveLayerID="landuse"
+          minZoomLevel={12}
+          filter={['match', ['get', 'class'], ['garden', 'playground', 'pitch', 'recreation_ground'], true, false]}
+          style={{ fillColor: '#1f5a30', fillOpacity: 0.7 }}
+        />
+        {/* Yaşıl yerlərin adları */}
+        <MapLibreGL.SymbolLayer
+          id="aze-park-names"
+          sourceID="carto"
+          sourceLayerID="park"
+          minZoomLevel={13}
+          filter={['has', 'name']}
+          style={{
+            textField: ['get', 'name'],
+            textFont: ['Montserrat Regular'],
+            textSize: 12,
+            textColor: '#9be3ab',
+            textHaloColor: '#0b1a10',
+            textHaloWidth: 1.5,
+            textMaxWidth: 8,
+          }}
+        />
+
         {/* 3D binalar (CARTO stilindəki "carto" mənbəyi) */}
         <MapLibreGL.FillExtrusionLayer
           id="aze-3d-buildings"
           sourceID="carto"
           sourceLayerID="building"
-          minZoomLevel={14}
+          minZoomLevel={13}
           style={{
-            fillExtrusionColor: '#2b3340',
+            fillExtrusionColor: '#3a4352',
+            fillExtrusionVerticalGradient: true,
             fillExtrusionOpacity: 0.9,
             fillExtrusionHeight: ['coalesce', ['get', 'render_height'], 12],
             fillExtrusionBase: ['coalesce', ['get', 'render_min_height'], 0],
+          }}
+        />
+
+        {/* Bütün yerlərin nöqtələri və adları: mağaza, restoran, poliklinika, məktəb və s. */}
+        <MapLibreGL.CircleLayer
+          id="aze-poi-dots"
+          sourceID="carto"
+          sourceLayerID="poi"
+          minZoomLevel={15}
+          filter={['has', 'name']}
+          style={{
+            circleRadius: 4,
+            circleStrokeWidth: 1,
+            circleStrokeColor: '#0e0e0e',
+            circleColor: [
+              'match',
+              ['get', 'class'],
+              ['restaurant', 'fast_food', 'cafe', 'bar', 'food_court', 'ice_cream'], '#f59e0b',
+              ['hospital', 'pharmacy', 'doctor', 'dentist', 'clinic'], '#ef4444',
+              ['school', 'college', 'university', 'kindergarten', 'library'], '#a78bfa',
+              ['grocery', 'shop', 'clothing_store', 'convenience', 'marketplace'], '#22d3ee',
+              ['bank', 'atm'], '#34d399',
+              ['park', 'garden', 'playground'], '#4ade80',
+              '#94a3b8',
+            ],
+          }}
+        />
+        <MapLibreGL.SymbolLayer
+          id="aze-poi-names"
+          sourceID="carto"
+          sourceLayerID="poi"
+          minZoomLevel={15}
+          filter={['has', 'name']}
+          style={{
+            textField: ['get', 'name'],
+            textFont: ['Montserrat Regular'],
+            textSize: 11,
+            textColor: '#f1f5f9',
+            textHaloColor: '#0e0e0e',
+            textHaloWidth: 1.5,
+            textAnchor: 'top',
+            textOffset: [0, 0.6],
+            textMaxWidth: 7,
+            textOptional: true,
+          }}
+        />
+
+        {/* Bina nömrələri (31-35 kimi) */}
+        <MapLibreGL.SymbolLayer
+          id="aze-housenumbers"
+          sourceID="carto"
+          sourceLayerID="housenumber"
+          minZoomLevel={17}
+          filter={['has', 'housenumber']}
+          style={{
+            textField: ['get', 'housenumber'],
+            textFont: ['Montserrat Regular'],
+            textSize: 11,
+            textColor: '#94a3b8',
+            textHaloColor: '#0e0e0e',
+            textHaloWidth: 1,
           }}
         />
 
@@ -280,4 +388,4 @@ const styles = StyleSheet.create({
   },
   delText: { color: '#fff', fontWeight: '600' },
 });
-              
+        
