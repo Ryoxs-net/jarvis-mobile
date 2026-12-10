@@ -6,6 +6,7 @@
     "orientation": "portrait",
     "userInterfaceStyle": "dark",
     "icon": "./assets/icon.png",
+    "plugins": ["@maplibre/maplibre-react-native"],
     "android": {
       "package": "com.jarvis.mobile",
       "permissions": ["RECORD_AUDIO", "com.android.alarm.permission.SET_ALARM"],
