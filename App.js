@@ -5,6 +5,7 @@ import {
   StyleSheet, Animated, Easing, ScrollView,
 } from 'react-native';
 import * as Speech from 'expo-speech';
+import { Ionicons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { downloadAll, loadAll } from './model';
@@ -17,6 +18,7 @@ import {
 import { findFacts } from './bilik';
 import { solveGeometry } from './geo';
 import { handleCommand } from './commands';
+import MapScreen from './MapScreen';
 import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
 import { C, VoiceOrb, FadeIn, Pop, DRAWER_W, Aurora } from './ui';
 import { s } from './styles';
@@ -53,6 +55,7 @@ export default function App() {
   const [noteCount, setNoteCount] = useState(0);
   const [plusMenu, setPlusMenu] = useState(false);
   const [tab, setTab] = useState(0);
+  const [showMap, setShowMap] = useState(false);
   const aiRef = useRef(null);
   const listRef = useRef(null);
   const inputRef = useRef(null);
@@ -186,6 +189,17 @@ export default function App() {
 
     // 1) Modelsiz cavablar: alarm, xatırladıcı, yadda saxla, salam, saat, tarix, hesablama, öyrədilən zarafatlar
     if (!img) {
+      const lt = text.toLowerCase();
+      const wantsMap =
+        (/(xəritə|xerite|harita|\bmap\b)/.test(lt) && /(aç|göstər|göster|bax)/.test(lt)) ||
+        /(harada\w*|hardayam|hardayım|neredeyim)/.test(lt) && /(mən|men|ben|yerim)/.test(lt);
+      if (wantsMap) {
+        const t = 'Xəritəni açıram.';
+        show(t);
+        say(t);
+        setShowMap(true);
+        return;
+      }
       const cmd = await handleCommand(text);
       if (cmd) {
         show(cmd);
@@ -341,6 +355,9 @@ export default function App() {
                 </TouchableOpacity>
               ))}
             </View>
+            <TouchableOpacity style={s.hBtn} onPress={() => setShowMap(true)}>
+              <Ionicons name="map-outline" size={22} color="#e5e7eb" />
+            </TouchableOpacity>
             <TouchableOpacity style={s.hBtn} onPress={() => setSpeak((v) => !v)}>
               <Text style={s.hIcon}>{speak ? '🔊' : '🔇'}</Text>
             </TouchableOpacity>
@@ -532,7 +549,8 @@ export default function App() {
           </Animated.View>
         </View>
       )}
+
+      <MapScreen visible={showMap} onClose={() => setShowMap(false)} />
     </SafeAreaView>
   );
-    }
-    
+}
