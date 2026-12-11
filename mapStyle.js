@@ -17,7 +17,7 @@ try {
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DARK_FILE =
   FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v5.json'
+    ? FileSystem.documentDirectory + 'aze_dark_style_v6.json'
     : null;
 
 // ---------------------------------------------------------------------------
@@ -122,74 +122,39 @@ const ROAD_RE =
   /road|bridge|tunnel|highway|motorway|path|street|link|ramp|rail|transit|aeroway|runway|taxiway|pier|trunk|primary|secondary|tertiary|minor|service|track|ferry/;
 
 
-// Binaların üstünə pəncərə kimi sarı nöqtələr (hər binada 5-9 dənə)
-function addWindowLights(out) {
+// Binaların divarlarına pəncərə teksturası (aze_wall.png), dama isə düz örtük.
+// Tekstura yalnız yaxınlaşdıranda (zoom 16+) işləyir, uzaqdan düz rəng qalır.
+function addFacades(out) {
   const layers = out.layers || [];
   const idx = layers.findIndex(
     (l) => l.type === 'fill-extrusion' && /building/.test(String(l.id || ''))
   );
   if (idx < 0) return out;
   const b = layers[idx];
-  if (!b.source || !b['source-layer']) return out;
+  const p = b.paint || {};
+  const hExpr = p['fill-extrusion-height'];
+  if (!(typeof hExpr === 'number' || Array.isArray(hExpr))) return out;
+  const SPLIT = 16;
 
-  let font = ['Noto Sans Regular'];
-  const sym = layers.find(
-    (l) =>
-      l.type === 'symbol' &&
-      l.layout &&
-      Array.isArray(l.layout['text-font']) &&
-      typeof l.layout['text-font'][0] === 'string' &&
-      l.layout['text-font'][0] !== 'literal'
-  );
-  if (sym) font = sym.layout['text-font'];
+  // 1) uzaq zoom: köhnə düz rəngli bina
+  const solid = { ...b, maxzoom: Math.min(b.maxzoom === undefined ? 24 : b.maxzoom, SPLIT) };
 
-  const h = ['coalesce', ['get', 'render_height'], 0];
-  const lights = {
-    id: 'aze-building-lights',
-    type: 'symbol',
-    source: b.source,
-    'source-layer': b['source-layer'],
-    minzoom: 15.5,
-    filter: ['>', h, 5],
-    layout: {
-      'symbol-placement': 'point',
-      // alçaq bina 5, orta 7, hündür 9 nöqtə
-      'text-field': [
-        'step',
-        h,
-        '\u2022 \u2022\n\u2022 \u2022 \u2022',
-        12,
-        '\u2022 \u2022\n\u2022 \u2022 \u2022\n\u2022 \u2022',
-        30,
-        '\u2022 \u2022 \u2022\n\u2022 \u2022 \u2022\n\u2022 \u2022 \u2022',
-      ],
-      'text-font': font,
-      'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 7, 18, 14],
-      'text-line-height': 0.9,
-      'text-letter-spacing': 0.35,
-      'text-max-width': 30,
-      'text-offset': [
-        'step',
-        h,
-        ['literal', [0, -0.4]],
-        10,
-        ['literal', [0, -1]],
-        20,
-        ['literal', [0, -1.8]],
-        40,
-        ['literal', [0, -3]],
-      ],
-      'text-allow-overlap': true,
-      'text-ignore-placement': true,
-      'text-pitch-alignment': 'viewport',
-      'text-rotation-alignment': 'viewport',
-    },
-    paint: {
-      'text-color': '#ffd54a',
-      'text-opacity': ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 0.95],
-    },
-  };
-  layers.splice(idx + 1, 0, lights);
+  // 2) yaxın zoom: divarlarda pəncərə teksturası
+  const wallPaint = {};
+  Object.keys(p).forEach((k) => {
+    if (k !== 'fill-extrusion-color') wallPaint[k] = p[k];
+  });
+  wallPaint['fill-extrusion-pattern'] = 'aze-wall';
+  const minz = Math.max(b.minzoom || 0, SPLIT);
+  const walls = { ...b, id: String(b.id) + '-facade', minzoom: minz, paint: wallPaint };
+
+  // 3) yaxın zoom: damın üstünə nazik düz örtük (damda pəncərə görünməsin)
+  const capPaint = { ...p };
+  capPaint['fill-extrusion-base'] = hExpr;
+  capPaint['fill-extrusion-height'] = ['+', hExpr, 0.1];
+  const cap = { ...b, id: String(b.id) + '-roof', minzoom: minz, paint: capPaint };
+
+  layers.splice(idx, 1, solid, walls, cap);
   out.layers = layers;
   return out;
 }
@@ -214,7 +179,7 @@ function darkenStyle(style) {
     return { ...l, paint: walk(l.paint, kind) };
   });
   try {
-    return addWindowLights(out);
+    return addFacades(out);
   } catch (e) {
     return out;
   }
@@ -247,3 +212,4 @@ async function loadDarkStyle() {
 }
 
 export { FileSystem, loadDarkStyle };
+      
