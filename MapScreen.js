@@ -321,7 +321,14 @@ function MapInner({ onClose }) {
             }}
           />
           {hasLocPerm ? <MapLibreGL.UserLocation visible androidRenderMode="normal" /> : null}
-          <MapLibreGL.Images images={{ 'aze-wall': require('./aze_wall.png') }} />
+          <MapLibreGL.Images
+  images={{
+    'aze-wall': require('./aze_wall_18.png'),
+    'aze-wall-17': require('./aze_wall_17.png'),
+    'aze-wall-18': require('./aze_wall_18.png'),
+    'aze-wall-19': require('./aze_wall_19.png'),
+  }}
+/>
           {overlay.route ? (
             <MapLibreGL.ShapeSource
               id="aze-route"
