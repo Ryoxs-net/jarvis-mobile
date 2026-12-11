@@ -17,7 +17,7 @@ try {
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DARK_FILE =
   FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v2.json'
+    ? FileSystem.documentDirectory + 'aze_dark_style_v3.json'
     : null;
 
 // ---------------------------------------------------------------------------
@@ -82,12 +82,25 @@ function parseColor(str) {
 function recolor(str, kind) {
   const c = parseColor(str);
   if (!c) return str;
+  let h = c.h;
+  let s2 = Math.min(c.s * 0.75, 0.7);
   let l2;
-  if (kind === 'road') l2 = 0.16 + c.l * 0.42; // yollar fondan açıq qalsın
-  else if (kind === 'building') l2 = 0.17 + (1 - c.l) * 0.22;
-  else l2 = 0.07 + (1 - c.l) * 0.33; // əsas: işıqlığı çevir
-  const s2 = Math.min(c.s * 0.75, 0.7);
-  return `hsla(${Math.round(c.h)}, ${Math.round(s2 * 100)}%, ${Math.round(l2 * 100)}%, ${Number(
+  if (kind === 'road') {
+    l2 = 0.16 + c.l * 0.42; // yollar fondan açıq qalsın
+  } else if (kind === 'building') {
+    // binalar: tünd fonda kiçik sarımtıl çalar
+    h = 42;
+    s2 = 0.22;
+    l2 = 0.21 + (1 - c.l) * 0.25;
+  } else if (kind === 'green') {
+    // park, meşə, çəmən: tünd yaşıl
+    h = 135;
+    s2 = 0.4;
+    l2 = 0.13 + (1 - c.l) * 0.25;
+  } else {
+    l2 = 0.07 + (1 - c.l) * 0.33; // əsas: işıqlığı çevir
+  }
+  return `hsla(${Math.round(h)}, ${Math.round(s2 * 100)}%, ${Math.round(l2 * 100)}%, ${Number(
     c.a.toFixed(3)
   )})`;
 }
@@ -105,6 +118,9 @@ function walk(v, kind) {
   return v;
 }
 
+const GREEN_RE =
+  /park|wood|forest|grass|garden|meadow|scrub|golf|pitch|cemetery|farmland|orchard|vineyard|wetland|nature|recreation|playground|heath/;
+
 const ROAD_RE =
   /road|bridge|tunnel|highway|motorway|path|street|link|ramp|rail|transit|aeroway|runway|taxiway|pier|trunk|primary|secondary|tertiary|minor|service|track|ferry/;
 
@@ -116,6 +132,12 @@ function darkenStyle(style) {
     let kind = 'base';
     if (l.type === 'fill-extrusion' || (l.type === 'fill' && /building/.test(id))) {
       kind = 'building';
+    } else if (
+      (l.type === 'fill' || l.type === 'line') &&
+      GREEN_RE.test(id) &&
+      !/label|name|road|bridge|tunnel|highway|path/.test(id)
+    ) {
+      kind = 'green';
     } else if ((l.type === 'line' || l.type === 'fill') && ROAD_RE.test(id) && !/label|name/.test(id)) {
       kind = 'road';
     }
@@ -151,4 +173,3 @@ async function loadDarkStyle() {
 }
 
 export { FileSystem, loadDarkStyle };
-             
