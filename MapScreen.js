@@ -21,33 +21,15 @@ import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { STYLE_URL, FileSystem, loadDarkStyle } from './mapStyle';
 import MapSearch from './MapSearch';
+import OfflinePanel from './OfflinePanel';
+import { REGIONS, PACK_PREFIX, fmtBytes } from './offlineData';
+import { s } from './mapScreenStyles';
 
 try {
   MapLibreGL.setAccessToken(null);
 } catch (e) {}
 
 const OFFLINE = MapLibreGL.offlineManager || MapLibreGL.OfflineManager;
-const PACK_PREFIX = 'aze_';
-
-// bounds: sw = [lng, lat] (cənub-qərb), ne = [lng, lat] (şimal-şərq)
-const REGIONS = [
-  { id: 'baki', name: 'Bakı + Abşeron', sw: [49.55, 40.2], ne: [50.45, 40.62], minZoom: 6, maxZoom: 14, mb: 70 },
-  { id: 'sumqayit', name: 'Sumqayıt', sw: [49.5, 40.5], ne: [49.85, 40.7], minZoom: 6, maxZoom: 14, mb: 25 },
-  { id: 'gence', name: 'Gəncə', sw: [46.2, 40.55], ne: [46.5, 40.78], minZoom: 6, maxZoom: 14, mb: 25 },
-  { id: 'qarabag', name: 'Qarabağ', sw: [46.0, 39.0], ne: [47.4, 40.2], minZoom: 6, maxZoom: 13, mb: 35 },
-  { id: 'seki', name: 'Şəki', sw: [46.9, 41.0], ne: [47.5, 41.5], minZoom: 6, maxZoom: 13, mb: 20 },
-  { id: 'mingecevir', name: 'Mingəçevir', sw: [46.8, 40.6], ne: [47.4, 41.0], minZoom: 6, maxZoom: 13, mb: 15 },
-  { id: 'lenkeran', name: 'Lənkəran', sw: [48.5, 38.55], ne: [49.1, 39.0], minZoom: 6, maxZoom: 13, mb: 20 },
-  { id: 'naxcivan', name: 'Naxçıvan', sw: [44.75, 38.85], ne: [46.2, 39.85], minZoom: 6, maxZoom: 13, mb: 35 },
-  { id: 'olke', name: 'Azərbaycan (az detallı)', sw: [44.7, 38.3], ne: [51.0, 42.0], minZoom: 0, maxZoom: 9, mb: 10 },
-];
-
-const fmtBytes = (b) => {
-  if (!b || b <= 0) return '0 MB';
-  const mb = b / (1024 * 1024);
-  if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
-  return `${(mb / 1024).toFixed(2)} GB`;
-};
 
 // ---------------------------------------------------------------------------
 // Xarici komponent: visible false olanda heç nə çəkmir
@@ -426,170 +408,26 @@ function MapInner({ onClose }) {
         </View>
       </View>
 
-      {/* Offline xəritələr paneli */}
       {panelOpen ? (
-        <View style={s.panel}>
-          <View style={s.panelHead}>
-            <Text style={s.panelTitle}>Offline xəritələr</Text>
-            <Text style={s.panelFree}>
-              Boş yer: {freeBytes != null ? fmtBytes(freeBytes) : '—'}
-            </Text>
-          </View>
-          <Text style={s.hint}>
-            İstədiyin rayonlara toxun, sonra “Yüklə”. Wi-Fi ilə yüklə. Silmək üçün 🗑.
-          </Text>
-
-          <ScrollView style={{ maxHeight: Math.max(220, winH * 0.45) }}>
-            {REGIONS.map((r) => {
-              const p = packs[r.id];
-              const state = p ? p.state : 'none';
-              const isSel = !!selected[r.id];
-              return (
-                <TouchableOpacity
-                  key={r.id}
-                  style={s.row}
-                  activeOpacity={0.7}
-                  onPress={() => {
-                    if (state === 'ready') goToRegion(r);
-                    else if (state !== 'downloading')
-                      setSelected((prev) => ({ ...prev, [r.id]: !prev[r.id] }));
-                  }}
-                >
-                  <View style={[s.check, isSel && s.checkOn, state === 'ready' && s.checkReady]}>
-                    <Text style={s.checkTxt}>{state === 'ready' ? '✓' : isSel ? '✓' : ''}</Text>
-                  </View>
-                  <View style={{ flex: 1 }}>
-                    <Text style={s.rName}>{r.name}</Text>
-                    <Text style={s.rSub}>
-                      {state === 'ready'
-                        ? `Hazırdır · ${fmtBytes(p.bytes)}`
-                        : state === 'downloading'
-                        ? `Yüklənir… ${Math.round(p.pct)}% · ${fmtBytes(p.bytes)}`
-                        : state === 'partial'
-                        ? `Yarımçıq (${Math.round(p.pct)}%) · yenidən yüklə`
-                        : state === 'error'
-                        ? 'Xəta — internetə baxıb yenidən yüklə'
-                        : `~${r.mb} MB (təxmini)`}
-                    </Text>
-                    {state === 'downloading' ? (
-                      <View style={s.barBg}>
-                        <View style={[s.barFill, { width: `${Math.min(100, p.pct)}%` }]} />
-                      </View>
-                    ) : null}
-                  </View>
-                  {state === 'downloading' ? (
-                    <ActivityIndicator color="#2ee6a6" />
-                  ) : state !== 'none' && state !== 'error' ? (
-                    <TouchableOpacity onPress={() => deleteOne(r)} hitSlop={10}>
-                      <Text style={s.trash}>🗑</Text>
-                    </TouchableOpacity>
-                  ) : null}
-                </TouchableOpacity>
-              );
-            })}
-          </ScrollView>
-
-          <View style={s.footer}>
-            <TouchableOpacity
-              style={[s.dlBtn, (busy || !selCount) && { opacity: 0.5 }]}
-              disabled={busy || !selCount}
-              onPress={downloadSelected}
-            >
-              <Text style={s.dlTxt}>
-                {busy ? 'Yüklənir…' : selCount ? `Yüklə (${selCount})` : 'Yüklə'}
-              </Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.delBtn} onPress={deleteAll} disabled={!readyCount && !busy}>
-              <Text style={s.delTxt}>Hamısını sil</Text>
-            </TouchableOpacity>
-          </View>
-        </View>
+        <OfflinePanel
+          packs={packs}
+          selected={selected}
+          setSelected={setSelected}
+          freeBytes={freeBytes}
+          busy={busy}
+          readyCount={readyCount}
+          selCount={selCount}
+          winH={winH}
+          goToRegion={goToRegion}
+          deleteOne={deleteOne}
+          deleteAll={deleteAll}
+          downloadSelected={downloadSelected}
+        />
       ) : null}
 
       {/* Axtarış və marşrut */}
       <MapSearch cameraRef={cameraRef} getStart={getStart} onOverlay={setOverlay} />
     </View>
   );
-}
-
-const s = StyleSheet.create({
-  // tam ekran üst qat
-  overlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    zIndex: 9999,
-    elevation: 9999,
-    backgroundColor: '#0b0f14',
-  },
-  root: { flex: 1, backgroundColor: '#0b0f14' },
-  map: { flex: 1 },
-  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0b0f14' },
-  loadingTxt: { color: '#94a3b8', marginTop: 12, fontSize: 14 },
-  topRow: {
-    position: 'absolute',
-    top: 24,
-    left: 12,
-    right: 12,
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-  },
-  topRight: { flexDirection: 'row' },
-  roundBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(17,24,39,0.92)',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginLeft: 8,
-  },
-  roundBtnActive: { backgroundColor: '#12665a' },
-  roundTxt: { color: '#fff', fontSize: 15, fontWeight: '700' },
-  badge: {
-    position: 'absolute',
-    top: -2,
-    right: -2,
-    minWidth: 18,
-    height: 18,
-    borderRadius: 9,
-    backgroundColor: '#2ee6a6',
-    alignItems: 'center',
-    justifyContent: 'center',
-    paddingHorizontal: 4,
-  },
-  badgeTxt: { color: '#06281f', fontSize: 11, fontWeight: '800' },
-  panel: {
-    position: 'absolute',
-    top: 78,
-    left: 10,
-    right: 10,
-    backgroundColor: 'rgba(15,21,35,0.97)',
-    borderRadius: 16,
-    padding: 14,
-  },
-  panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
-  panelTitle: { color: '#2ee6a6', fontSize: 16, fontWeight: '700' },
-  panelFree: { color: '#cbd5e1', fontSize: 13 },
-  hint: { color: '#94a3b8', fontSize: 12, marginTop: 6, marginBottom: 8 },
-  row: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 9,
-    borderTopWidth: StyleSheet.hairlineWidth,
-    borderTopColor: '#26324a',
-  },
-  check: {
-    width: 24,
-    height: 24,
-    borderRadius: 6,
-    borderWidth: 1.5,
-    borderColor: '#475569',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 12,
-  },
-  checkOn: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
-  checkReady: { backgroundColor: '#12805f', borde
+    }
+                                               
