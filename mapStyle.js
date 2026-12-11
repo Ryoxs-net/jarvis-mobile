@@ -17,7 +17,7 @@ try {
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DARK_FILE =
   FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v4.json'
+    ? FileSystem.documentDirectory + 'aze_dark_style_v5.json'
     : null;
 
 // ---------------------------------------------------------------------------
@@ -88,10 +88,7 @@ function recolor(str, kind) {
   if (kind === 'road') {
     l2 = 0.16 + c.l * 0.42; // yollar fondan açıq qalsın
   } else if (kind === 'building') {
-    // binalar: tünd fonda kiçik sarımtıl çalar
-    h = 44;
-    s2 = 0.55;
-    l2 = 0.30 + (1 - c.l) * 0.20;
+    l2 = 0.17 + (1 - c.l) * 0.22; // binalar: ilkin boz-tünd görünüş
   } else if (kind === 'green') {
     // park, meşə, çəmən: tünd yaşıl
     h = 130;
@@ -124,6 +121,79 @@ const GREEN_RE =
 const ROAD_RE =
   /road|bridge|tunnel|highway|motorway|path|street|link|ramp|rail|transit|aeroway|runway|taxiway|pier|trunk|primary|secondary|tertiary|minor|service|track|ferry/;
 
+
+// Binaların üstünə pəncərə kimi sarı nöqtələr (hər binada 5-9 dənə)
+function addWindowLights(out) {
+  const layers = out.layers || [];
+  const idx = layers.findIndex(
+    (l) => l.type === 'fill-extrusion' && /building/.test(String(l.id || ''))
+  );
+  if (idx < 0) return out;
+  const b = layers[idx];
+  if (!b.source || !b['source-layer']) return out;
+
+  let font = ['Noto Sans Regular'];
+  const sym = layers.find(
+    (l) =>
+      l.type === 'symbol' &&
+      l.layout &&
+      Array.isArray(l.layout['text-font']) &&
+      typeof l.layout['text-font'][0] === 'string' &&
+      l.layout['text-font'][0] !== 'literal'
+  );
+  if (sym) font = sym.layout['text-font'];
+
+  const h = ['coalesce', ['get', 'render_height'], 0];
+  const lights = {
+    id: 'aze-building-lights',
+    type: 'symbol',
+    source: b.source,
+    'source-layer': b['source-layer'],
+    minzoom: 15.5,
+    filter: ['>', h, 5],
+    layout: {
+      'symbol-placement': 'point',
+      // alçaq bina 5, orta 7, hündür 9 nöqtə
+      'text-field': [
+        'step',
+        h,
+        '\u2022 \u2022\n\u2022 \u2022 \u2022',
+        12,
+        '\u2022 \u2022\n\u2022 \u2022 \u2022\n\u2022 \u2022',
+        30,
+        '\u2022 \u2022 \u2022\n\u2022 \u2022 \u2022\n\u2022 \u2022 \u2022',
+      ],
+      'text-font': font,
+      'text-size': ['interpolate', ['linear'], ['zoom'], 15.5, 7, 18, 14],
+      'text-line-height': 0.9,
+      'text-letter-spacing': 0.35,
+      'text-max-width': 30,
+      'text-offset': [
+        'step',
+        h,
+        ['literal', [0, -0.4]],
+        10,
+        ['literal', [0, -1]],
+        20,
+        ['literal', [0, -1.8]],
+        40,
+        ['literal', [0, -3]],
+      ],
+      'text-allow-overlap': true,
+      'text-ignore-placement': true,
+      'text-pitch-alignment': 'viewport',
+      'text-rotation-alignment': 'viewport',
+    },
+    paint: {
+      'text-color': '#ffd54a',
+      'text-opacity': ['interpolate', ['linear'], ['zoom'], 15.5, 0, 16.5, 0.95],
+    },
+  };
+  layers.splice(idx + 1, 0, lights);
+  out.layers = layers;
+  return out;
+}
+
 function darkenStyle(style) {
   const out = JSON.parse(JSON.stringify(style));
   out.layers = (out.layers || []).map((l) => {
@@ -143,7 +213,11 @@ function darkenStyle(style) {
     }
     return { ...l, paint: walk(l.paint, kind) };
   });
-  return out;
+  try {
+    return addWindowLights(out);
+  } catch (e) {
+    return out;
+  }
 }
 
 // Əvvəlcə yadda saxlanan qaranlıq stili oxuyur, yoxdursa internetdən götürüb yadda saxlayır.
@@ -173,4 +247,3 @@ async function loadDarkStyle() {
 }
 
 export { FileSystem, loadDarkStyle };
-       
