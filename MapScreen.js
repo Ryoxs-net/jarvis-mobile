@@ -20,6 +20,7 @@ import {
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { STYLE_URL, FileSystem, loadDarkStyle } from './mapStyle';
+import MapSearch from './MapSearch';
 
 try {
   MapLibreGL.setAccessToken(null);
@@ -73,6 +74,7 @@ function MapInner({ onClose }) {
   const [freeBytes, setFreeBytes] = useState(null);
   const [busy, setBusy] = useState(false);
   const [hasLocPerm, setHasLocPerm] = useState(false);
+  const [overlay, setOverlay] = useState({ place: null, route: null, color: '#2ee6a6', dash: false });
 
   const close = useCallback(() => {
     if (onClose) onClose();
@@ -288,6 +290,25 @@ function MapInner({ onClose }) {
     }
   };
 
+  // Marşrutun başlanğıcı: telefonun yeri
+  const getStart = async () => {
+    try {
+      if (!hasLocPerm) {
+        const { status } = await Location.requestForegroundPermissionsAsync();
+        if (status !== 'granted') {
+          Alert.alert('İcazə lazımdır', 'Marşrut üçün məkan icazəsini ver.');
+          return null;
+        }
+        setHasLocPerm(true);
+      }
+      const pos = await Location.getCurrentPositionAsync({});
+      return [pos.coords.longitude, pos.coords.latitude];
+    } catch (e) {
+      Alert.alert('Yer tapılmadı', 'GPS-i yoxla.');
+      return null;
+    }
+  };
+
   const readyCount = Object.values(packs).filter((p) => p.state === 'ready').length;
   const selCount = Object.keys(selected).filter((k) => selected[k]).length;
   const isJson = !!styleSrc && styleSrc.trim().charAt(0) === '{';
@@ -318,6 +339,56 @@ function MapInner({ onClose }) {
             }}
           />
           {hasLocPerm ? <MapLibreGL.UserLocation visible androidRenderMode="normal" /> : null}
+          <MapLibreGL.Images images={{ 'aze-wall': require('./aze_wall.png') }} />
+          {overlay.route ? (
+            <MapLibreGL.ShapeSource
+              id="aze-route"
+              shape={{
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'LineString', coordinates: overlay.route },
+              }}
+            >
+              <MapLibreGL.LineLayer
+                id="aze-route-casing"
+                style={{ lineColor: '#06121f', lineWidth: 9, lineCap: 'round', lineJoin: 'round' }}
+              />
+              <MapLibreGL.LineLayer
+                id="aze-route-line"
+                style={{
+                  lineColor: overlay.color || '#2ee6a6',
+                  lineWidth: 5,
+                  lineCap: 'round',
+                  lineJoin: 'round',
+                  ...(overlay.dash ? { lineDasharray: [0.1, 1.8] } : {}),
+                }}
+              />
+            </MapLibreGL.ShapeSource>
+          ) : null}
+          {overlay.place ? (
+            <MapLibreGL.ShapeSource
+              id="aze-place"
+              shape={{
+                type: 'Feature',
+                properties: {},
+                geometry: { type: 'Point', coordinates: overlay.place },
+              }}
+            >
+              <MapLibreGL.CircleLayer
+                id="aze-place-halo"
+                style={{ circleRadius: 16, circleColor: 'rgba(46,230,166,0.28)' }}
+              />
+              <MapLibreGL.CircleLayer
+                id="aze-place-dot"
+                style={{
+                  circleRadius: 7,
+                  circleColor: '#2ee6a6',
+                  circleStrokeColor: '#ffffff',
+                  circleStrokeWidth: 2.5,
+                }}
+              />
+            </MapLibreGL.ShapeSource>
+          ) : null}
         </MapLibreGL.MapView>
       ) : (
         <View style={s.loading}>
@@ -435,10 +506,8 @@ function MapInner({ onClose }) {
         </View>
       ) : null}
 
-      {/* Axtarış sətri (2-ci addımda işləyəcək) */}
-      <View style={s.searchBar}>
-        <Text style={s.searchTxt}>🔍  Axtar (tezliklə)</Text>
-      </View>
+      {/* Axtarış və marşrut */}
+      <MapSearch cameraRef={cameraRef} getStart={getStart} onOverlay={setOverlay} />
     </View>
   );
 }
@@ -523,42 +592,4 @@ const s = StyleSheet.create({
     marginRight: 12,
   },
   checkOn: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
-  checkReady: { backgroundColor: '#12805f', borderColor: '#12805f' },
-  checkTxt: { color: '#fff', fontSize: 14, fontWeight: '800' },
-  rName: { color: '#f1f5f9', fontSize: 15, fontWeight: '600' },
-  rSub: { color: '#94a3b8', fontSize: 12, marginTop: 2 },
-  barBg: { height: 4, backgroundColor: '#26324a', borderRadius: 2, marginTop: 6 },
-  barFill: { height: 4, backgroundColor: '#2ee6a6', borderRadius: 2 },
-  trash: { fontSize: 20, paddingHorizontal: 6 },
-  footer: { flexDirection: 'row', marginTop: 12 },
-  dlBtn: {
-    flex: 1,
-    backgroundColor: '#2563eb',
-    borderRadius: 10,
-    paddingVertical: 12,
-    alignItems: 'center',
-    marginRight: 8,
-  },
-  dlTxt: { color: '#fff', fontWeight: '700', fontSize: 15 },
-  delBtn: {
-    paddingHorizontal: 14,
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#7f1d1d',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  delTxt: { color: '#f87171', fontWeight: '600' },
-  searchBar: {
-    position: 'absolute',
-    left: 12,
-    right: 12,
-    bottom: 28,
-    backgroundColor: 'rgba(17,24,39,0.95)',
-    borderRadius: 14,
-    paddingVertical: 14,
-    paddingHorizontal: 16,
-  },
-  searchTxt: { color: '#94a3b8', fontSize: 15 },
-});
-                                      
+  checkReady: { backgroundColor: '#12805f', borde
