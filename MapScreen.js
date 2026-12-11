@@ -22,7 +22,7 @@ import * as Location from 'expo-location';
 import { STYLE_URL, FileSystem, loadDarkStyle } from './mapStyle';
 import MapSearch from './MapSearch';
 import OfflinePanel from './OfflinePanel';
-import { REGIONS, PACK_PREFIX, fmtBytes } from './OfflineData';
+import { REGIONS, PACK_PREFIX, fmtBytes } from './offlineData';
 import { s } from './mapScreenStyles';
 
 try {
