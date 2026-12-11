@@ -19,31 +19,14 @@ import {
 } from 'react-native';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
-
-let FileSystem = null;
-try {
-  // eslint-disable-next-line global-require
-  FileSystem = require('expo-file-system/legacy');
-} catch (e) {
-  try {
-    // eslint-disable-next-line global-require
-    FileSystem = require('expo-file-system');
-  } catch (e2) {
-    FileSystem = null;
-  }
-}
+import { STYLE_URL, FileSystem, loadDarkStyle } from './mapStyle';
 
 try {
   MapLibreGL.setAccessToken(null);
 } catch (e) {}
 
 const OFFLINE = MapLibreGL.offlineManager || MapLibreGL.OfflineManager;
-const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const PACK_PREFIX = 'aze_';
-const DARK_FILE =
-  FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v2.json'
-    : null;
 
 // bounds: sw = [lng, lat] (cənub-qərb), ne = [lng, lat] (şimal-şərq)
 const REGIONS = [
@@ -64,136 +47,6 @@ const fmtBytes = (b) => {
   if (mb < 1024) return `${mb < 10 ? mb.toFixed(1) : Math.round(mb)} MB`;
   return `${(mb / 1024).toFixed(2)} GB`;
 };
-
-// ---------------------------------------------------------------------------
-// Qaranlıq stil: liberty stilinin bütün rənglərini tündləşdirir
-// ---------------------------------------------------------------------------
-function rgbToHsl(r, g, b, a) {
-  r /= 255;
-  g /= 255;
-  b /= 255;
-  const max = Math.max(r, g, b);
-  const min = Math.min(r, g, b);
-  let h = 0;
-  let s = 0;
-  const l = (max + min) / 2;
-  if (max !== min) {
-    const d = max - min;
-    s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
-    if (max === r) h = (g - b) / d + (g < b ? 6 : 0);
-    else if (max === g) h = (b - r) / d + 2;
-    else h = (r - g) / d + 4;
-    h *= 60;
-  }
-  return { h, s, l, a };
-}
-
-function parseColor(str) {
-  let m = str.match(/^#([0-9a-f]{3})$/i);
-  if (m) {
-    const x = m[1];
-    return rgbToHsl(
-      parseInt(x[0] + x[0], 16),
-      parseInt(x[1] + x[1], 16),
-      parseInt(x[2] + x[2], 16),
-      1
-    );
-  }
-  m = str.match(/^#([0-9a-f]{6})([0-9a-f]{2})?$/i);
-  if (m) {
-    const x = m[1];
-    return rgbToHsl(
-      parseInt(x.slice(0, 2), 16),
-      parseInt(x.slice(2, 4), 16),
-      parseInt(x.slice(4, 6), 16),
-      m[2] ? parseInt(m[2], 16) / 255 : 1
-    );
-  }
-  m = str.match(/^rgba?\(([^)]+)\)$/i);
-  if (m) {
-    const p = m[1].split(',').map((x) => parseFloat(x));
-    if (p.length < 3 || p.some((x) => Number.isNaN(x))) return null;
-    return rgbToHsl(p[0], p[1], p[2], p[3] === undefined ? 1 : p[3]);
-  }
-  m = str.match(/^hsla?\(([^)]+)\)$/i);
-  if (m) {
-    const p = m[1].split(',').map((x) => parseFloat(x));
-    if (p.length < 3 || p.some((x) => Number.isNaN(x))) return null;
-    return { h: p[0], s: p[1] / 100, l: p[2] / 100, a: p[3] === undefined ? 1 : p[3] };
-  }
-  return null;
-}
-
-function recolor(str, kind) {
-  const c = parseColor(str);
-  if (!c) return str;
-  let l2;
-  if (kind === 'road') l2 = 0.16 + c.l * 0.42; // yollar fondan açıq qalsın
-  else if (kind === 'building') l2 = 0.17 + (1 - c.l) * 0.22;
-  else l2 = 0.07 + (1 - c.l) * 0.33; // əsas: işıqlığı çevir
-  const s2 = Math.min(c.s * 0.75, 0.7);
-  return `hsla(${Math.round(c.h)}, ${Math.round(s2 * 100)}%, ${Math.round(l2 * 100)}%, ${Number(
-    c.a.toFixed(3)
-  )})`;
-}
-
-function walk(v, kind) {
-  if (typeof v === 'string') return recolor(v, kind);
-  if (Array.isArray(v)) return v.map((x) => walk(x, kind));
-  if (v && typeof v === 'object') {
-    const o = {};
-    Object.keys(v).forEach((k) => {
-      o[k] = walk(v[k], kind);
-    });
-    return o;
-  }
-  return v;
-}
-
-const ROAD_RE =
-  /road|bridge|tunnel|highway|motorway|path|street|link|ramp|rail|transit|aeroway|runway|taxiway|pier|trunk|primary|secondary|tertiary|minor|service|track|ferry/;
-
-function darkenStyle(style) {
-  const out = JSON.parse(JSON.stringify(style));
-  out.layers = (out.layers || []).map((l) => {
-    if (!l.paint) return l;
-    const id = String(l.id || '');
-    let kind = 'base';
-    if (l.type === 'fill-extrusion' || (l.type === 'fill' && /building/.test(id))) {
-      kind = 'building';
-    } else if ((l.type === 'line' || l.type === 'fill') && ROAD_RE.test(id) && !/label|name/.test(id)) {
-      kind = 'road';
-    }
-    return { ...l, paint: walk(l.paint, kind) };
-  });
-  return out;
-}
-
-// Əvvəlcə yadda saxlanan qaranlıq stili oxuyur, yoxdursa internetdən götürüb yadda saxlayır.
-async function loadDarkStyle() {
-  if (DARK_FILE) {
-    try {
-      const t = await FileSystem.readAsStringAsync(DARK_FILE);
-      if (t && t.length > 1000) return t;
-    } catch (e) {}
-  }
-  try {
-    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
-    const timer = setTimeout(() => ctrl && ctrl.abort(), 8000);
-    const res = await fetch(STYLE_URL, ctrl ? { signal: ctrl.signal } : undefined);
-    clearTimeout(timer);
-    const json = await res.json();
-    const text = JSON.stringify(darkenStyle(json));
-    if (DARK_FILE) {
-      try {
-        await FileSystem.writeAsStringAsync(DARK_FILE, text);
-      } catch (e) {}
-    }
-    return text;
-  } catch (e) {
-    return null;
-  }
-}
 
 // ---------------------------------------------------------------------------
 // Xarici komponent: visible false olanda heç nə çəkmir
@@ -602,4 +455,110 @@ const s = StyleSheet.create({
     elevation: 9999,
     backgroundColor: '#0b0f14',
   },
-  root: { flex: 1, backgroundC
+  root: { flex: 1, backgroundColor: '#0b0f14' },
+  map: { flex: 1 },
+  loading: { flex: 1, alignItems: 'center', justifyContent: 'center', backgroundColor: '#0b0f14' },
+  loadingTxt: { color: '#94a3b8', marginTop: 12, fontSize: 14 },
+  topRow: {
+    position: 'absolute',
+    top: 24,
+    left: 12,
+    right: 12,
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  topRight: { flexDirection: 'row' },
+  roundBtn: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    backgroundColor: 'rgba(17,24,39,0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginLeft: 8,
+  },
+  roundBtnActive: { backgroundColor: '#12665a' },
+  roundTxt: { color: '#fff', fontSize: 15, fontWeight: '700' },
+  badge: {
+    position: 'absolute',
+    top: -2,
+    right: -2,
+    minWidth: 18,
+    height: 18,
+    borderRadius: 9,
+    backgroundColor: '#2ee6a6',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 4,
+  },
+  badgeTxt: { color: '#06281f', fontSize: 11, fontWeight: '800' },
+  panel: {
+    position: 'absolute',
+    top: 78,
+    left: 10,
+    right: 10,
+    backgroundColor: 'rgba(15,21,35,0.97)',
+    borderRadius: 16,
+    padding: 14,
+  },
+  panelHead: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  panelTitle: { color: '#2ee6a6', fontSize: 16, fontWeight: '700' },
+  panelFree: { color: '#cbd5e1', fontSize: 13 },
+  hint: { color: '#94a3b8', fontSize: 12, marginTop: 6, marginBottom: 8 },
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 9,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    borderTopColor: '#26324a',
+  },
+  check: {
+    width: 24,
+    height: 24,
+    borderRadius: 6,
+    borderWidth: 1.5,
+    borderColor: '#475569',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 12,
+  },
+  checkOn: { backgroundColor: '#2563eb', borderColor: '#2563eb' },
+  checkReady: { backgroundColor: '#12805f', borderColor: '#12805f' },
+  checkTxt: { color: '#fff', fontSize: 14, fontWeight: '800' },
+  rName: { color: '#f1f5f9', fontSize: 15, fontWeight: '600' },
+  rSub: { color: '#94a3b8', fontSize: 12, marginTop: 2 },
+  barBg: { height: 4, backgroundColor: '#26324a', borderRadius: 2, marginTop: 6 },
+  barFill: { height: 4, backgroundColor: '#2ee6a6', borderRadius: 2 },
+  trash: { fontSize: 20, paddingHorizontal: 6 },
+  footer: { flexDirection: 'row', marginTop: 12 },
+  dlBtn: {
+    flex: 1,
+    backgroundColor: '#2563eb',
+    borderRadius: 10,
+    paddingVertical: 12,
+    alignItems: 'center',
+    marginRight: 8,
+  },
+  dlTxt: { color: '#fff', fontWeight: '700', fontSize: 15 },
+  delBtn: {
+    paddingHorizontal: 14,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#7f1d1d',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  delTxt: { color: '#f87171', fontWeight: '600' },
+  searchBar: {
+    position: 'absolute',
+    left: 12,
+    right: 12,
+    bottom: 28,
+    backgroundColor: 'rgba(17,24,39,0.95)',
+    borderRadius: 14,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+  },
+  searchTxt: { color: '#94a3b8', fontSize: 15 },
+});
+                                      
