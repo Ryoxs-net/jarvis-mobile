@@ -17,7 +17,7 @@ try {
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
 const DARK_FILE =
   FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v3.json'
+    ? FileSystem.documentDirectory + 'aze_dark_style_v4.json'
     : null;
 
 // ---------------------------------------------------------------------------
@@ -89,14 +89,14 @@ function recolor(str, kind) {
     l2 = 0.16 + c.l * 0.42; // yollar fondan açıq qalsın
   } else if (kind === 'building') {
     // binalar: tünd fonda kiçik sarımtıl çalar
-    h = 42;
-    s2 = 0.22;
-    l2 = 0.21 + (1 - c.l) * 0.25;
+    h = 44;
+    s2 = 0.55;
+    l2 = 0.30 + (1 - c.l) * 0.20;
   } else if (kind === 'green') {
     // park, meşə, çəmən: tünd yaşıl
-    h = 135;
-    s2 = 0.4;
-    l2 = 0.13 + (1 - c.l) * 0.25;
+    h = 130;
+    s2 = 0.45;
+    l2 = 0.22 + (1 - c.l) * 0.30;
   } else {
     l2 = 0.07 + (1 - c.l) * 0.33; // əsas: işıqlığı çevir
   }
@@ -173,3 +173,4 @@ async function loadDarkStyle() {
 }
 
 export { FileSystem, loadDarkStyle };
+       
