@@ -15,9 +15,10 @@ try {
 }
 
 export const STYLE_URL = 'https://tiles.openfreemap.org/styles/liberty';
+// DİQQƏT: stil dəyişəndə bu adı artır (v7 -> v8 ...), yoxsa telefon köhnə stili oxuyur.
 const DARK_FILE =
   FileSystem && FileSystem.documentDirectory
-    ? FileSystem.documentDirectory + 'aze_dark_style_v6.json'
+    ? FileSystem.documentDirectory + 'aze_dark_style_v7.json'
     : null;
 
 // ---------------------------------------------------------------------------
@@ -121,9 +122,66 @@ const GREEN_RE =
 const ROAD_RE =
   /road|bridge|tunnel|highway|motorway|path|street|link|ramp|rail|transit|aeroway|runway|taxiway|pier|trunk|primary|secondary|tertiary|minor|service|track|ferry/;
 
+// ---------------------------------------------------------------------------
+// 3D binalar (2GIS tərzi)
+//  - 9 m-dən alçaq binalar (xüsusi evlər): düz qəhvəyi, pəncərəsiz
+//  - 9 m və yuxarı (yaşayış blokları): divarda yanan pəncərələr, dam düz və təmiz
+//  - 30 m-dən hündür: dam mavi-boz tonda
+//  - pəncərə teksturası zoom-a görə dəyişir ki, yaxınlaşanda pəncərə SAYI artmasın
+// ---------------------------------------------------------------------------
+const SPLIT = 17; // bu zoom-dan yuxarı pəncərə teksturası
+const MID_H = 9; // metr: bundan alçaq = pəncərəsiz ev
+const HIGH_H = 30; // metr: bundan hündür = mavi-boz dam
+const ROOF_T = 1.0; // dam örtüyünün qalınlığı (metr)
+const WALL_IMG = 'aze-wall'; // köhnə şəkil (ehtiyat)
 
-// Binaların divarlarına pəncərə teksturası (aze_wall.png), dama isə düz örtük.
-// Tekstura yalnız yaxınlaşdıranda (zoom 16+) işləyir, uzaqdan düz rəng qalır.
+// Bina rəngləri (istəsən buradan dəyiş)
+const C_LOW = '#4d4037'; // xüsusi ev: isti qəhvəyi
+const C_MID = '#383e4b'; // yaşayış bloku divarı
+const C_HIGH = '#3d4868'; // hündür bina
+const R_MID = '#474e5f'; // yaşayış bloku damı
+const R_HIGH = '#51608a'; // hündür bina damı
+
+const H_GET = ['to-number', ['coalesce', ['get', 'render_height'], 0]];
+const COND_TALL = ['>=', H_GET, MID_H];
+const COND_LOW = ['<', H_GET, MID_H];
+
+// zoom ifadəsinin (interpolate/step) yalnız çıxış qiymətlərinə funksiya tətbiq edir
+function mapOut(expr, fn) {
+  if (!Array.isArray(expr)) return fn(expr);
+  const head = expr[0];
+  if (head === 'interpolate' || head === 'interpolate-hcl' || head === 'interpolate-lab') {
+    const o = expr.slice(0, 3);
+    for (let i = 3; i + 1 < expr.length; i += 2) {
+      o.push(expr[i], fn(expr[i + 1]));
+    }
+    return o;
+  }
+  if (head === 'step') {
+    const o = [expr[0], expr[1], fn(expr[2])];
+    for (let i = 3; i + 1 < expr.length; i += 2) {
+      o.push(expr[i], fn(expr[i + 1]));
+    }
+    return o;
+  }
+  return fn(expr);
+}
+
+// şərt ödənmirsə hündürlük 0 olur (yerə yapışıq düz forma, görünmür)
+function onlyIf(expr, cond) {
+  return mapOut(expr, (o) => ['case', cond, o, 0]);
+}
+
+function classColor(low, mid, high) {
+  return ['step', H_GET, low, MID_H, mid, HIGH_H, high];
+}
+
+// zoom-a görə pəncərə şəkli: hər zoom pilləsində dünyadakı ölçü eyni qalır
+function wallPattern() {
+  const img = (z) => ['coalesce', ['image', 'aze-wall-' + z], ['image', WALL_IMG]];
+  return ['step', ['zoom'], img(17), 18, img(18), 19, img(19)];
+}
+
 function addFacades(out) {
   const layers = out.layers || [];
   const idx = layers.findIndex(
@@ -134,27 +192,69 @@ function addFacades(out) {
   const p = b.paint || {};
   const hExpr = p['fill-extrusion-height'];
   if (!(typeof hExpr === 'number' || Array.isArray(hExpr))) return out;
-  const SPLIT = 16;
+  let bExpr = p['fill-extrusion-base'];
+  if (!(typeof bExpr === 'number' || Array.isArray(bExpr))) bExpr = 0;
 
-  // 1) uzaq zoom: köhnə düz rəngli bina
-  const solid = { ...b, maxzoom: Math.min(b.maxzoom === undefined ? 24 : b.maxzoom, SPLIT) };
-
-  // 2) yaxın zoom: divarlarda pəncərə teksturası
-  const wallPaint = {};
-  Object.keys(p).forEach((k) => {
-    if (k !== 'fill-extrusion-color') wallPaint[k] = p[k];
-  });
-  wallPaint['fill-extrusion-pattern'] = 'aze-wall';
+  const id = String(b.id);
   const minz = Math.max(b.minzoom || 0, SPLIT);
-  const walls = { ...b, id: String(b.id) + '-facade', minzoom: minz, paint: wallPaint };
 
-  // 3) yaxın zoom: damın üstünə nazik düz örtük (damda pəncərə görünməsin)
-  const capPaint = { ...p };
-  capPaint['fill-extrusion-base'] = hExpr;
-  capPaint['fill-extrusion-height'] = ['+', hExpr, 0.1];
-  const cap = { ...b, id: String(b.id) + '-roof', minzoom: minz, paint: capPaint };
+  // 1) uzaq zoom: hamısı düz rəngli, hündürlüyə görə rənglənmiş, tam qeyri-şəffaf
+  const far = {
+    ...b,
+    maxzoom: SPLIT,
+    paint: {
+      'fill-extrusion-base': bExpr,
+      'fill-extrusion-height': hExpr,
+      'fill-extrusion-color': classColor(C_LOW, C_MID, C_HIGH),
+      'fill-extrusion-opacity': 1,
+    },
+  };
+  if (b.maxzoom !== undefined && b.maxzoom <= SPLIT) {
+    layers.splice(idx, 1, { ...far, maxzoom: b.maxzoom });
+    out.layers = layers;
+    return out;
+  }
 
-  layers.splice(idx, 1, solid, walls, cap);
+  // 2) yaxın zoom: alçaq evlər (düz qəhvəyi)
+  const low = {
+    ...b,
+    id: id + '-low',
+    minzoom: minz,
+    paint: {
+      'fill-extrusion-base': onlyIf(bExpr, COND_LOW),
+      'fill-extrusion-height': onlyIf(hExpr, COND_LOW),
+      'fill-extrusion-color': C_LOW,
+      'fill-extrusion-opacity': 1,
+    },
+  };
+
+  // 3) yaxın zoom: hündür binaların divarı (pəncərə teksturası)
+  const walls = {
+    ...b,
+    id: id + '-facade',
+    minzoom: minz,
+    paint: {
+      'fill-extrusion-base': onlyIf(bExpr, COND_TALL),
+      'fill-extrusion-height': onlyIf(hExpr, COND_TALL),
+      'fill-extrusion-pattern': wallPattern(),
+      'fill-extrusion-opacity': 1,
+    },
+  };
+
+  // 4) yaxın zoom: damın üstündə qeyri-şəffaf düz örtük (damda pəncərə görünməsin)
+  const roof = {
+    ...b,
+    id: id + '-roof',
+    minzoom: minz,
+    paint: {
+      'fill-extrusion-base': onlyIf(hExpr, COND_TALL),
+      'fill-extrusion-height': mapOut(hExpr, (o) => ['case', COND_TALL, ['+', o, ROOF_T], 0]),
+      'fill-extrusion-color': classColor(R_MID, R_MID, R_HIGH),
+      'fill-extrusion-opacity': 1,
+    },
+  };
+
+  layers.splice(idx, 1, far, low, walls, roof);
   out.layers = layers;
   return out;
 }
@@ -212,4 +312,4 @@ async function loadDarkStyle() {
 }
 
 export { FileSystem, loadDarkStyle };
-      
+    
