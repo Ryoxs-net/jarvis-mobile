@@ -2,10 +2,10 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   SafeAreaView, View, Text, TextInput, TouchableOpacity, FlatList,
   KeyboardAvoidingView, Platform, StatusBar, ActivityIndicator, Image,
-  StyleSheet, Animated, Easing, ScrollView,
+  StyleSheet, Animated, Easing, ScrollView, Modal, Pressable,
 } from 'react-native';
 import * as Speech from 'expo-speech';
-import { Ionicons } from '@expo/vector-icons';
+import { Ionicons, MaterialCommunityIcons } from '@expo/vector-icons';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
 import { downloadAll, loadAll } from './model';
@@ -19,7 +19,7 @@ import { findFacts } from './bilik';
 import { solveGeometry } from './geo';
 import { handleCommand } from './commands';
 import MapScreen from './MapScreen';
-import { SIZES, SIZE_NAMES, cleanForSpeech, stopSpeech } from './helpers';
+import { SIZES, SIZE_NAMES, stopSpeech, speakText } from './helpers';
 import { C, VoiceOrb, FadeIn, Pop, DRAWER_W, Aurora } from './ui';
 import { s } from './styles';
 
@@ -31,11 +31,12 @@ const TABS = [
   { name: 'Yaradıcı', hint: ' Yaradıcı, maraqlı və canlı cavab ver.' },
   { name: 'Məntiqi', hint: ' Məntiqlə, addım-addım düşün və dəqiq cavab ver.' },
 ];
+// [ikon, ad, yazı sahəsinə düşən mətn, ikon rəngi]; mətn null olsa qalereya açılır
 const SUGG = [
-  ['✨ Qısa izah et', 'Qısa izah et: '],
-  ['🎨 İdeya ver', 'Mənə ideya ver: '],
-  ['💻 Kod yaz', 'Kod yaz: '],
-  ['🌍 Tərcümə et', 'Tərcümə et: '],
+  ['sparkles', 'Mətn yaz', 'Mətn yaz: ', '#34D6C0'],
+  ['code-slash', 'Kod analizi', 'Kod analizi: ', '#7C6BFF'],
+  ['image-outline', 'Şəkil oxu', null, '#F5B84B'],
+  ['language', 'Tərcümə et', 'Tərcümə et: ', '#6BA8FF'],
 ];
 
 export default function App() {
@@ -122,10 +123,13 @@ export default function App() {
 
   function say(t) {
     if (!speak) return;
-    try {
-      stopSpeech();
-      Speech.speak(cleanForSpeech(t), { language: 'tr-TR', rate: 0.95 });
-    } catch (e) {}
+    stopSpeech();
+    speakText(t);
+  }
+
+  function speakOne(t) {
+    stopSpeech();
+    speakText(t);
   }
 
   async function shrink(uri) {
@@ -309,6 +313,12 @@ export default function App() {
     await saveProfile(next);
   }
 
+  function wipeChats() {
+    commitChats([]);
+    chatIdRef.current = null;
+    setMessages([]);
+  }
+
   async function wipeNotes() {
     await clearNotes();
     setNoteCount(0);
@@ -345,50 +355,72 @@ export default function App() {
         >
           {/* Başlıq */}
           <View style={s.header}>
-            <TouchableOpacity style={s.orbBtn} onPress={openDrawer}>
-              <VoiceOrb size={36} active={busy} />
+            <View style={s.logoBox}>
+              <MaterialCommunityIcons name="brain" size={28} color={C.teal} />
+            </View>
+            <View style={{ flex: 1, marginLeft: 12 }}>
+              <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                <Text style={s.title}>AZE AI</Text>
+                <View style={s.activeBadge}>
+                  <View style={s.activeDot} />
+                  <Text style={s.activeText}>Aktiv</Text>
+                </View>
+              </View>
+              <Text style={s.subtitle}>AI Köməkçi · internetsiz</Text>
+            </View>
+            <TouchableOpacity style={s.hBtn} onPress={() => setShowMap(true)}>
+              <Ionicons name="map-outline" size={22} color={C.text} />
             </TouchableOpacity>
+            <TouchableOpacity style={s.hBtn} onPress={openDrawer}>
+              <Ionicons name="time-outline" size={23} color={C.text} />
+            </TouchableOpacity>
+            <TouchableOpacity style={s.hBtn} onPress={() => setShowSettings(true)}>
+              <Ionicons name="settings-outline" size={22} color={C.text} />
+            </TouchableOpacity>
+          </View>
+
+          <View style={s.tabsRow}>
             <View style={s.tabs}>
-              {TABS.map((t, i) => (
-                <TouchableOpacity key={t.name} style={[s.tab, tab === i && s.tabOn]} onPress={() => setTab(i)}>
-                  <Text style={[s.tabText, tab === i && s.tabTextOn]}>{t.name}</Text>
+              {TABS.map((tb, i) => (
+                <TouchableOpacity key={tb.name} style={[s.tab, tab === i && s.tabOn]} onPress={() => setTab(i)}>
+                  <Text style={[s.tabText, tab === i && s.tabTextOn]}>{tb.name}</Text>
                 </TouchableOpacity>
               ))}
             </View>
-            <TouchableOpacity style={s.hBtn} onPress={() => setShowMap(true)}>
-              <Ionicons name="map-outline" size={22} color="#e5e7eb" />
-            </TouchableOpacity>
-            <TouchableOpacity style={s.hBtn} onPress={() => setSpeak((v) => !v)}>
-              <Text style={s.hIcon}>{speak ? '🔊' : '🔇'}</Text>
-            </TouchableOpacity>
-            <TouchableOpacity style={s.hBtn} onPress={newChat}>
-              <Text style={s.hIcon}>↻</Text>
+            <TouchableOpacity style={s.newChatBtn} onPress={newChat}>
+              <Ionicons name="create-outline" size={20} color={C.text} />
             </TouchableOpacity>
           </View>
 
           {/* Əsas hissə */}
           {empty ? (
             <ScrollView contentContainerStyle={s.empty} keyboardShouldPersistTaps="handled">
-              <FadeIn style={{ alignItems: 'center', width: '100%' }}>
-                <View style={s.badge}>
-                  <Text style={s.badgeText}>✦ Səlis Azərbaycan dili · Aze AI</Text>
+              <FadeIn>
+                <View style={s.greetCard}>
+                  <Text style={s.hello}>Salam, necə kömək edə bilərəm?</Text>
+                  <View style={s.chips}>
+                    {SUGG.map(([icon, label, text, color]) => (
+                      <TouchableOpacity
+                        key={label}
+                        style={s.sugg}
+                        onPress={() => {
+                          if (text === null) {
+                            pickPhoto(false);
+                            return;
+                          }
+                          setInput(text);
+                          inputRef.current?.focus();
+                        }}
+                      >
+                        <Ionicons name={icon} size={16} color={color} />
+                        <Text style={s.suggText}>{label}</Text>
+                      </TouchableOpacity>
+                    ))}
+                  </View>
                 </View>
-                <Text style={s.hello}>Salam, bu gün nəyi kəşf edək?</Text>
-                <Text style={s.helloSub}>İstənilən sualı yaz, şəkil göndər və ya kod istə.</Text>
-              </FadeIn>
-              <FadeIn delay={250} style={s.chips}>
-                {SUGG.map(([label, text]) => (
-                  <TouchableOpacity
-                    key={label}
-                    style={s.sugg}
-                    onPress={() => {
-                      setInput(text);
-                      inputRef.current?.focus();
-                    }}
-                  >
-                    <Text style={s.suggText}>{label}</Text>
-                  </TouchableOpacity>
-                ))}
+                <Text style={s.hint}>
+                  İnternetsiz işləyir · söhbətlər telefonunda qalır{'\n'}Nəyi yadda saxlamağımı istəsən "yadda saxla" yaz.
+                </Text>
               </FadeIn>
             </ScrollView>
           ) : (
@@ -396,7 +428,7 @@ export default function App() {
               ref={listRef}
               data={messages}
               keyExtractor={(i) => i.id}
-              contentContainerStyle={{ paddingHorizontal: 18, paddingTop: 8, paddingBottom: 8 }}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 8, paddingBottom: 8 }}
               keyboardShouldPersistTaps="handled"
               renderItem={({ item }) => {
                 const user = item.role === 'user';
@@ -412,13 +444,26 @@ export default function App() {
                 }
                 return (
                   <View style={s.rowAi}>
-                    <Text style={s.aiText} selectable>{item.text}</Text>
+                    <View style={s.aiCard}>
+                      <View style={s.aiHead}>
+                        <View style={s.aiLogo}>
+                          <MaterialCommunityIcons name="brain" size={17} color={C.teal} />
+                        </View>
+                        <Text style={s.aiName}>AZE AI</Text>
+                        {item.text !== '...' && (
+                          <TouchableOpacity style={s.speakBtn} onPress={() => speakOne(item.text)}>
+                            <Ionicons name="volume-high-outline" size={19} color={C.muted} />
+                          </TouchableOpacity>
+                        )}
+                      </View>
+                      <Text style={s.aiText} selectable>{item.text}</Text>
+                    </View>
                   </View>
                 );
               }}
               ListFooterComponent={
                 busy ? (
-                  <View style={{ alignItems: 'flex-start' }}>
+                  <View style={{ alignItems: 'flex-start', paddingLeft: 6 }}>
                     <VoiceOrb size={30} active />
                   </View>
                 ) : null
@@ -437,45 +482,35 @@ export default function App() {
 
           {/* Mesaj sahəsi */}
           <View style={s.composerArea}>
-            <TouchableOpacity onPress={() => setSizeIdx((sizeIdx + 1) % SIZES.length)}>
-              <Text style={s.size}>
-                Foto ölçüsü: {SIZES[sizeIdx]} ({SIZE_NAMES[SIZES[sizeIdx]]})
-              </Text>
-            </TouchableOpacity>
-            {plusMenu && (
-              <View style={s.plusMenu}>
-                <TouchableOpacity style={s.plusItem} onPress={() => pickPhoto(true)}>
-                  <Text style={s.plusItemText}>📷  Şəkil çək</Text>
-                </TouchableOpacity>
-                <TouchableOpacity style={s.plusItem} onPress={() => pickPhoto(false)}>
-                  <Text style={s.plusItemText}>🖼  Qalereyadan seç</Text>
-                </TouchableOpacity>
-              </View>
-            )}
             <View style={s.composer}>
-              <TouchableOpacity style={s.plusBtn} onPress={() => setPlusMenu((v) => !v)}>
-                <Text style={[s.plusIcon, plusMenu && { transform: [{ rotate: '45deg' }] }]}>+</Text>
-              </TouchableOpacity>
               <TextInput
                 ref={inputRef}
                 value={input}
                 onChangeText={setInput}
-                placeholder="Aze AI-ya bir sual yaz..."
+                placeholder="Aze AI-dan soruşun..."
                 placeholderTextColor={C.muted}
                 style={s.input}
                 multiline
                 editable={!busy}
               />
-              <TouchableOpacity style={s.iconBtn} onPress={onMic}>
-                <Text style={s.micIcon}>🎤</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[s.send, (busy || (!input.trim() && !photo)) && { opacity: 0.4 }]}
-                onPress={send}
-                disabled={busy || (!input.trim() && !photo)}
-              >
-                <Text style={s.sendIcon}>↑</Text>
-              </TouchableOpacity>
+              <View style={s.toolRow}>
+                <TouchableOpacity style={s.toolBtn} onPress={onMic}>
+                  <Ionicons name="mic-outline" size={23} color={C.muted} />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.toolBtn} onPress={() => pickPhoto(false)}>
+                  <Ionicons name="add-circle-outline" size={24} color={C.muted} />
+                </TouchableOpacity>
+                <TouchableOpacity style={s.toolBtn} onPress={() => pickPhoto(true)}>
+                  <Ionicons name="camera-outline" size={23} color={C.muted} />
+                </TouchableOpacity>
+                <TouchableOpacity
+                  style={[s.send, (busy || (!input.trim() && !photo)) && { opacity: 0.4 }]}
+                  onPress={send}
+                  disabled={busy || (!input.trim() && !photo)}
+                >
+                  <Ionicons name="send" size={18} color="#fff" />
+                </TouchableOpacity>
+              </View>
             </View>
             <Text style={s.footer}>Aze AI cavabları səhv edə bilər · Vacib məlumatları yoxla</Text>
           </View>
@@ -520,37 +555,6 @@ export default function App() {
               ))}
             </ScrollView>
 
-            {showSettings && (
-              <View style={s.settings}>
-                <View style={s.chipRow}>
-                  <TouchableOpacity style={[s.chip, profile.mode === 'funny' && s.chipOn]} onPress={() => setMode('funny')}>
-                    <Text style={s.chipText}>😎 Zarafatcıl</Text>
-                  </TouchableOpacity>
-                  <TouchableOpacity style={[s.chip, profile.mode === 'serious' && s.chipOn]} onPress={() => setMode('serious')}>
-                    <Text style={s.chipText}>🎯 Ciddi</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={s.chipRow}>
-                  <TouchableOpacity style={s.chip} onPress={() => setSpeak((v) => !v)}>
-                    <Text style={s.chipText}>{speak ? '🔊 Səs açıq' : '🔇 Səs bağlı'}</Text>
-                  </TouchableOpacity>
-                </View>
-                <View style={s.chipRow}>
-                  <TouchableOpacity style={s.chip} onPress={wipeNotes}>
-                    <Text style={s.chipText}>🗑 Yaddaşı sil ({noteCount})</Text>
-                  </TouchableOpacity>
-                </View>
-              </View>
-            )}
-
-            <TouchableOpacity style={s.settingsBtn} onPress={() => setShowSettings((v) => !v)}>
-              <Text style={s.settingsBtnText}>⚙ Ayarlar</Text>
-            </TouchableOpacity>
-          </Animated.View>
-        </View>
-      )}
-
-      <MapScreen visible={showMap} onClose={() => setShowMap(false)} />
-    </SafeAreaView>
-  );
-}
+            <TouchableOpacity
+              style={s.settingsBtn}
+              onPress={() => 
