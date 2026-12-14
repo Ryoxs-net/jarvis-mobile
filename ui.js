@@ -2,12 +2,15 @@ import React, { useEffect, useRef } from 'react';
 import { View, Animated, Easing, Dimensions } from 'react-native';
 
 export const C = {
-  bg: '#0B0B12',
-  card: '#F6F7FC',
-  text: '#151826',
-  muted: '#8B90A5',
-  cyan: '#6D5DF6',
-  line: '#E6E8F2',
+  bg: '#060A12',
+  card: '#0A101C',
+  text: '#EAF0FA',
+  muted: '#8A94AB',
+  cyan: '#7C6BFF',
+  teal: '#34D6C0',
+  line: 'rgba(255,255,255,0.08)',
+  glass: 'rgba(255,255,255,0.06)',
+  glassBorder: 'rgba(255,255,255,0.12)',
 };
 
 export const DRAWER_W = Math.min(Dimensions.get('window').width * 0.82, 340);
@@ -112,4 +115,4 @@ export function Aurora() {
     </View>
   );
                                              }
-      
+
