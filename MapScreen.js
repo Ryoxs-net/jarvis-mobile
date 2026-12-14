@@ -17,6 +17,7 @@ import {
   BackHandler,
   useWindowDimensions,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import MapLibreGL from '@maplibre/maplibre-react-native';
 import * as Location from 'expo-location';
 import { STYLE_URL, FileSystem, loadDarkStyle } from './mapStyle';
@@ -389,14 +390,14 @@ function MapInner({ onClose }) {
       {/* Üst düymələr */}
       <View style={s.topRow} pointerEvents="box-none">
         <TouchableOpacity style={s.roundBtn} onPress={close}>
-          <Text style={s.roundTxt}>✕</Text>
+          <Ionicons name="close" size={20} color="#fff" />
         </TouchableOpacity>
         <View style={s.topRight}>
           <TouchableOpacity style={s.roundBtn} onPress={toggle3D}>
             <Text style={s.roundTxt}>{is3D ? '3D' : '2D'}</Text>
           </TouchableOpacity>
           <TouchableOpacity style={s.roundBtn} onPress={locate}>
-            <Text style={s.roundTxt}>◎</Text>
+            <Ionicons name="locate-outline" size={21} color="#fff" />
           </TouchableOpacity>
           <TouchableOpacity
             style={[s.roundBtn, panelOpen && s.roundBtnActive]}
@@ -405,7 +406,7 @@ function MapInner({ onClose }) {
               refreshPacks();
             }}
           >
-            <Text style={s.roundTxt}>⬇</Text>
+            <Ionicons name="download-outline" size={21} color="#fff" />
             {readyCount > 0 ? (
               <View style={s.badge}>
                 <Text style={s.badgeTxt}>{readyCount}</Text>
@@ -437,4 +438,5 @@ function MapInner({ onClose }) {
     </View>
   );
     }
-                                               
+
+  
