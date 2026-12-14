@@ -233,7 +233,7 @@ export async function handleCommand(text) {
       if (!ok) return 'Bildiriş icazəsi verilməyib. Telefon ayarlarından Aze AI üçün bildirişi aç.';
       const DATE = Notifications.SchedulableTriggerInputTypes?.DATE ?? 'date';
       await Notifications.scheduleNotificationAsync({
-        content: { title: '⏰ Aze AI', body: cleanMessage(d), sound: true },
+        content: { title: 'Aze AI', body: cleanMessage(d), sound: true },
         trigger: { type: DATE, date: when, channelId: 'reminders' },
       });
       return (
@@ -311,4 +311,5 @@ export async function handleCommand(text) {
 
   return null;
 }
-  
+
+    
