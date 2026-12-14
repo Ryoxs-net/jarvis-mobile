@@ -15,8 +15,8 @@ const DEFAULT_JOKES = [
 
 const GREETINGS = [
   'Salam! Mən Aze AI-yam. Sənə necə kömək edə bilərəm?',
-  'Salam qaqa! Aze AI xidmətindədir 😎',
-  'Hə, danış, qulağım səndədir. Həm də internetsiz 😄',
+  'Salam qaqa! Aze AI xidmətindədir.',
+  'Hə, danış, qulağım səndədir. Həm də internetsiz.',
   'Aze AI hazırdır. Sual ver, zarafat elə, nə istəyirsən.',
 ];
 
@@ -64,7 +64,7 @@ export async function learnNote(text) {
   const notes = await readJson(NOTES, []);
   notes.push(body);
   await writeJson(NOTES, notes);
-  return 'Yadda saxladım ✅ Bundan sonra bütün söhbətlərdə bilirəm.';
+  return 'Yadda saxladım. Bundan sonra bütün söhbətlərdə bilirəm.';
 }
 
 // ---------- Mövzu axtarışı: öyrədilənlər arasında sualın cavabını tapır ----------
@@ -118,7 +118,7 @@ export async function answerFromNotes(question) {
       const m = String(n).match(/ad[ıiİ]m[ıiİ]?\s+([^\s,.!?]+)/i);
       if (m) {
         const nm = m[1].charAt(0).toUpperCase() + m[1].slice(1);
-        return { direct: 'Sənin adın ' + nm + ' 😊', context: [] };
+        return { direct: 'Sənin adın ' + nm + '.', context: [] };
       }
     }
   }
@@ -129,7 +129,7 @@ export async function answerFromNotes(question) {
   let direct = null;
   if (best >= 2 && words <= 8) {
     direct =
-      '📚 Yadda saxladığım məlumat:\n\n' +
+      'Yadda saxladığım məlumat:\n\n' +
       found.filter((f) => f.score === best).slice(0, 2).map((f) => f.text).join('\n\n———\n\n');
   }
   return { direct, context: found.slice(0, 3).map((f) => f.text) };
@@ -175,7 +175,7 @@ export async function funnyReply(text) {
     const jokes = await readJson(JOKES, []);
     jokes.push({ q: norm(m[1]), a: m[2].trim() });
     await writeJson(JOKES, jokes);
-    return 'Yadda saxladım 😄 İndi kimsə "' + m[1].trim() + '" desə, cavabım hazırdır.';
+    return 'Yadda saxladım. İndi kimsə "' + m[1].trim() + '" desə, cavabım hazırdır.';
   }
   const t = norm(text);
   if (!t) return null;
@@ -206,8 +206,9 @@ export function buildSystemPrompt(p, notes = []) {
   return (
     'Sən Aze AI adlı köməkçisən. Azərbaycan dilində danış, istifadəçi başqa dildə yazarsa həmin dildə cavab ver. ' +
     who + ' ' + style +
-    ' Cavablar qısa (2-4 cümlə) və dəqiq olsun. Əmin olmadığın şeyi heç vaxt uydurma, bilmirsənsə "dəqiq bilmirəm" de. Tarix, rəqəm və adları yalnız əmin olanda yaz.' +
+    ' Heç vaxt emoji, smayl və ya emoticon işlətmə. Cavablar qısa (2-4 cümlə) və dəqiq olsun. Əmin olmadığın şeyi heç vaxt uydurma, bilmirsənsə "dəqiq bilmirəm" de. Tarix, rəqəm və adları yalnız əmin olanda yaz.' +
     memory
   );
 }
-  
+
+                                               
