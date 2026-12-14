@@ -19,7 +19,7 @@ import { findFacts } from './bilik';
 import { solveGeometry } from './geo';
 import { handleCommand } from './commands';
 import MapScreen from './MapScreen';
-import { SIZES, SIZE_NAMES, stopSpeech, speakText } from './helpers';
+import { SIZES, SIZE_NAMES, stopSpeech, speakText, stripEmoji } from './helpers';
 import { C, VoiceOrb, FadeIn, Pop, DRAWER_W, Aurora } from './ui';
 import { s } from './styles';
 
@@ -164,7 +164,7 @@ export default function App() {
   }
 
   function onMic() {
-    setMessages((m) => [...m, { id: Date.now() + 'm', role: 'assistant', text: 'Mikrofon tezliklə qoşulacaq 🎤' }]);
+    setMessages((m) => [...m, { id: Date.now() + 'm', role: 'assistant', text: 'Mikrofon tezliklə qoşulacaq.' }]);
   }
 
   async function send() {
@@ -183,8 +183,9 @@ export default function App() {
     setPhoto(null);
     setMessages((m) => [...m, { id: stamp + 'u', role: 'user', text: userText, image: img }]);
 
-    const show = (t) =>
+    const show = (t0) =>
       setMessages((m) => {
+        const t = stripEmoji(t0);
         const has = m.some((x) => x.id === aiId);
         return has
           ? m.map((x) => (x.id === aiId ? { ...x, text: t } : x))
@@ -475,7 +476,7 @@ export default function App() {
             <View style={s.preview}>
               <Image source={{ uri: photo }} style={s.thumb} />
               <TouchableOpacity onPress={() => setPhoto(null)}>
-                <Text style={s.muted}>✕ Şəkli sil</Text>
+                <Text style={s.muted}>Şəkli sil</Text>
               </TouchableOpacity>
             </View>
           )}
@@ -549,12 +550,11 @@ export default function App() {
                     <Text style={s.chatTitle} numberOfLines={1}>{c.title}</Text>
                   </TouchableOpacity>
                   <TouchableOpacity style={s.delBtn} onPress={() => deleteChat(c.id)}>
-                    <Text style={s.delText}>✕</Text>
+                    <Ionicons name="close" size={18} color={C.muted} />
                   </TouchableOpacity>
                 </View>
               ))}
             </ScrollView>
 
             <TouchableOpacity
-              style={s.settingsBtn}
-              onPress={() => 
+   
