@@ -119,7 +119,7 @@ function tryMath(text) {
 
   const r = calc(expr);
   if (r === null) return null;
-  if (r === 'div0') return 'Sıfıra bölmək olmaz 😄';
+  if (r === 'div0') return 'Sıfıra bölmək olmaz.';
   return s + ' = ' + Math.round(r * 1e6) / 1e6;
 }
 
@@ -148,4 +148,4 @@ export function quickReply(text) {
   }
 
   return tryMath(text);
-  }
+}
