@@ -1,6 +1,7 @@
 // OfflinePanel.js — offline xəritələr paneli (rayon siyahısı, yüklə, sil)
 import React from 'react';
 import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { REGIONS, fmtBytes } from './offlineData';
 import { s } from './mapScreenStyles';
 
@@ -27,7 +28,7 @@ export default function OfflinePanel({
             </Text>
           </View>
           <Text style={s.hint}>
-            İstədiyin rayonlara toxun, sonra “Yüklə”. Wi-Fi ilə yüklə. Silmək üçün 🗑.
+            İstədiyin rayonlara toxun, sonra “Yüklə”. Wi-Fi ilə yüklə. Silmək üçün sağdakı zibil qutusuna toxun.
           </Text>
 
           <ScrollView style={{ maxHeight: Math.max(220, winH * 0.45) }}>
@@ -47,7 +48,7 @@ export default function OfflinePanel({
                   }}
                 >
                   <View style={[s.check, isSel && s.checkOn, state === 'ready' && s.checkReady]}>
-                    <Text style={s.checkTxt}>{state === 'ready' ? '✓' : isSel ? '✓' : ''}</Text>
+                    {state === 'ready' || isSel ? <Ionicons name="checkmark" size={15} color="#fff" /> : null}
                   </View>
                   <View style={{ flex: 1 }}>
                     <Text style={s.rName}>{r.name}</Text>
@@ -72,7 +73,7 @@ export default function OfflinePanel({
                     <ActivityIndicator color="#2ee6a6" />
                   ) : state !== 'none' && state !== 'error' ? (
                     <TouchableOpacity onPress={() => deleteOne(r)} hitSlop={10}>
-                      <Text style={s.trash}>🗑</Text>
+                      <Ionicons name="trash-outline" size={21} color="#94a3b8" style={{ paddingHorizontal: 6 }} />
                     </TouchableOpacity>
                   ) : null}
                 </TouchableOpacity>
@@ -98,4 +99,5 @@ export default function OfflinePanel({
       
   );
   }
-    
+
+                    
