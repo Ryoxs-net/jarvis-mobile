@@ -14,12 +14,13 @@ import {
   Alert,
   Keyboard,
 } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import { searchPlaces, getRoute, fmtDur, fmtDist } from './mapApi';
 
 const MODES = [
-  { key: 'foot', icon: '🚶', name: 'Piyada', color: '#60a5fa', dash: true },
-  { key: 'bike', icon: '🚲', name: 'Velosiped', color: '#fbbf24', dash: false },
-  { key: 'car', icon: '🚗', name: 'Maşın', color: '#2ee6a6', dash: false },
+  { key: 'foot', icon: 'walk', name: 'Piyada', color: '#60a5fa', dash: true },
+  { key: 'bike', icon: 'bicycle', name: 'Velosiped', color: '#fbbf24', dash: false },
+  { key: 'car', icon: 'car', name: 'Maşın', color: '#2ee6a6', dash: false },
 ];
 
 function boundsOf(coords) {
@@ -162,7 +163,7 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
           <ScrollView style={{ maxHeight: 280 }} keyboardShouldPersistTaps="handled">
             {results.map((r) => (
               <TouchableOpacity key={r.id} style={st.item} onPress={() => pick(r)}>
-                <Text style={st.pin}>📍</Text>
+                <Ionicons name="location-outline" size={18} color="#94a3b8" style={{ marginRight: 10 }} />
                 <View style={{ flex: 1 }}>
                   <Text style={st.title} numberOfLines={1}>
                     {r.title}
@@ -194,7 +195,7 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
               ) : null}
             </View>
             <TouchableOpacity onPress={closeAll} hitSlop={10}>
-              <Text style={st.x}>✕</Text>
+              <Ionicons name="close" size={20} color="#94a3b8" style={{ paddingHorizontal: 4 }} />
             </TouchableOpacity>
           </View>
           <TouchableOpacity style={st.routeBtn} onPress={startRoute} disabled={routing}>
@@ -224,7 +225,7 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
               )}
             </View>
             <TouchableOpacity onPress={closeAll} hitSlop={10}>
-              <Text style={st.x}>✕</Text>
+              <Ionicons name="close" size={20} color="#94a3b8" style={{ paddingHorizontal: 4 }} />
             </TouchableOpacity>
           </View>
           <View style={st.chips}>
@@ -238,13 +239,13 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
                   onPress={() => chooseMode(m.key)}
                   disabled={!r}
                 >
-                  <Text style={st.chipIcon}>{m.icon}</Text>
+                  <Ionicons name={m.icon} size={18} color="#e5e7eb" />
                   <Text style={[st.chipTxt, on && st.chipTxtOn]}>{r ? fmtDur(r.duration) : '—'}</Text>
                 </TouchableOpacity>
               );
             })}
             <TouchableOpacity style={[st.chip, { opacity: 0.55 }]} onPress={busInfo}>
-              <Text style={st.chipIcon}>🚌</Text>
+              <Ionicons name="bus-outline" size={18} color="#e5e7eb" />
               <Text style={st.chipTxt}>Avtobus</Text>
             </TouchableOpacity>
           </View>
@@ -253,7 +254,7 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
 
       {/* axtarış sətri */}
       <View style={st.bar}>
-        <Text style={st.lens}>🔍</Text>
+        <Ionicons name="search" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
         <TextInput
           value={q}
           onChangeText={(t) => {
@@ -275,7 +276,7 @@ export default function MapSearch({ cameraRef, getStart, onOverlay }) {
         {loading ? <ActivityIndicator color="#2ee6a6" style={{ marginRight: 6 }} /> : null}
         {q.length > 0 ? (
           <TouchableOpacity onPress={closeAll} hitSlop={10}>
-            <Text style={st.x}>✕</Text>
+            <Ionicons name="close" size={20} color="#94a3b8" style={{ paddingHorizontal: 4 }} />
           </TouchableOpacity>
         ) : null}
       </View>
@@ -336,4 +337,5 @@ const st = StyleSheet.create({
   chipTxt: { color: '#94a3b8', fontSize: 11, marginTop: 2 },
   chipTxtOn: { color: '#fff', fontWeight: '700' },
 });
-    
+
+  
