@@ -13,7 +13,14 @@ export const WHISPER_PATH = DIR + 'whisper-small.bin';
 export const SIZES = [224, 336, 448];
 export const SIZE_NAMES = { 224: 'sürətli', 336: 'orta', 448: 'ətraflı' };
 
-export const SYSTEM_PROMPT = 'Sən Aze AI adlı köməkçisən. Azərbaycan dilində danış.';
+export const SYSTEM_PROMPT = 'Sən Aze AI adlı köməkçisən. Azərbaycan dilində danış. Heç vaxt emoji və ya smayl işlətmə.';
+
+// Cavablarda emoji qalmasın
+export function stripEmoji(t) {
+  return String(t)
+    .replace(/[\u{1F000}-\u{1FAFF}\u{2600}-\u{27BF}\u{2B00}-\u{2BFF}\u{FE0F}\u{200D}]/gu, '')
+    .replace(/[ \t]{2,}/g, ' ');
+}
 
 export const HB = { paddingHorizontal: 9, paddingVertical: 4 };
 export const iconColor = (st, fb) => StyleSheet.flatten(st)?.color || fb;
@@ -64,4 +71,4 @@ export async function speakText(text) {
     Speech.speak(cleanForSpeech(text), { language: ttsLang });
   } catch (e) {}
   }
-    
+
